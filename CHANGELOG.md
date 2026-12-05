@@ -8,7 +8,7 @@
 
 ## 2026-12-05
 
-- fix `TBD`：惊喜礼包领到饲料后补 `add2FoodStock(awardCount)`——接入兑换面包腾位后真能领到了，不同步内存库存会让本轮后面的签到/饲料任务按偏小的 `foodStock` 误判仓里有空位、直接撞 `CODE_FEED_TROUGH_FULL`；顺带把饲料任务那条日志改成「饲料仓已有[Ng]空间」，原文案在回查发现空间已够、没真兑换时不准确。
+- fix `e8735a33`：惊喜礼包领到饲料后补 `add2FoodStock(awardCount)`——接入兑换面包腾位后真能领到了，不同步内存库存会让本轮后面的签到/饲料任务按偏小的 `foodStock` 误判仓里有空位、直接撞 `CODE_FEED_TROUGH_FULL`；顺带把饲料任务那条日志改成「饲料仓已有[Ng]空间」，原文案在回查发现空间已够、没真兑换时不准确。
 
 - feat `d919b26c`：移植 AG 的饲料兑换面包（`com.alipay.antfarm.makeSnack`）。新增开关 `useFeedToMakeSnack`（默认关），饲料仓装不下待领奖励时（签到、饲料任务领奖、惊喜礼包三处挂点）先查 `enterFarm` 的 `dynamicGlobalConfig.snackMachineInfo`，活动开放且 `costFood` 有效才兑换；份数按缺口向上取整，先预留投喂 180g 与雇佣每只 50g（回包无小鸡列表按还能雇 3 只保守预留），兑换后按 `snackCount` 与 `foodStock` 扣减量双重确认，活动未开放或确认失败置本轮标记不再重试（每轮 `run()` 重置）。没跟 AG 同提交的任务流改造（FINISHED 进待领、取消轮次上限、七日礼包独立查领），M 的任务流是另一套。三项必查：JSON 全走 `MyUtils.newJSONObject` + `.opt*()` 并判空，不涉及时区。新增 `checks/check_farm_make_snack.py`（18 例）；`check_antfarm_tool_reward`/`check_antfarm_auto_feed`/`check_farm_task_flow` 补 `makeSnackForAwardSpace` 桩（按开关关闭返回 false）。未实机验证：面包机回包字段名照 AG 实现，未抓包核对。
 
