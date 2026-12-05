@@ -8,6 +8,8 @@
 
 ## 2026-12-05
 
+- release（未提交）：版本号 1.3.4→1.3.5，《版本更新说明》新增 v1.3.5 段落（WebDAV 整机同步、配置整包、加饭卡 5 次上限、回前台卡顿缓解）；尚未打包正式包，未跑 Release/R8，未实机验证。
+
 - perf `e054dd66`：缓解「后台不杀支付宝、回前台在庄园卡死」——被动拼图扫描轮数 8→3 并给同一页面加 30 秒冷却（庄园是 XRiver 小程序页，每次 resume 都会触发，每轮都是主线程整树遍历 + 全窗口 PixelCopy + 整张位图分析）；`findWebView` 改倒序且命中即返回（原来正序走完整棵树只为留最后一个命中）；通知栏刷新从主线程挪到控制线程（`sendText` 要抢 `Statistics.class` 监视器，`save()` 持锁写外部存储）。新增 `checks/check_puzzle_passive_scan.py`。
 
 - fix `4406b5b1`：WebDAV 恢复后加回 `INTERNET` 权限与 `usesCleartextTraffic`——2a7aeab1（2026-11-08，「模块 App 不再申请联网」）把两者删了，恢复 WebDAV 却没加回来，模块 App 进程里每个请求都是 `SocketException: socket failed: EPERM`，「允许 HTTP」开关也会被平台拦掉；`check_manifest_permissions.py` 加了「有 WebDavBackup.java 就必须有这两条」的守卫。
