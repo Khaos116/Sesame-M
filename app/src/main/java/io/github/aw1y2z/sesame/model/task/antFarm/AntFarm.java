@@ -326,7 +326,9 @@ public class AntFarm extends ModelTask {
         modelFields.addField(drawGameCenterAward = new BooleanModelField("drawGameCenterAward", "小鸡乐园 | 游戏宝箱", false));
         modelFields.addField(gameCenterBuyMallItem = new BooleanModelField("gameCenterBuyMallItem", "小鸡乐园 | 乐园集市", false));
         // 兑奖次数下限设为 1：勾选即至少兑奖 1 次，避免默认 0 导致勾选不生效
-        modelFields.addField(gameCenterBuyMallItemList = new SelectAndCountModelField("gameCenterBuyMallItemList", "小鸡乐园 | 兑奖", new LinkedHashMap<>(), GameCenterMallItem::getList, "请填写兑奖次数(每日)；加饭卡最多5次", 1, 100).setDependsOn("gameCenterBuyMallItem"));
+        modelFields.addField(gameCenterBuyMallItemList = new SelectAndCountModelField("gameCenterBuyMallItemList", "小鸡乐园 | 兑奖", new LinkedHashMap<>(), GameCenterMallItem::getList, "请填写兑奖次数(每日)；加饭卡最多" + BIG_EATER_DAILY_LIMIT + "次", 1, 100)
+                // 加饭卡滑块上限跟业务上限一样取 5：0..100 的滑块要停在 2 很难拖
+                .limitByName(BIG_EATER_NAME, BIG_EATER_DAILY_LIMIT).setDependsOn("gameCenterBuyMallItem"));
         modelFields.addField(kitchen = new BooleanModelField("kitchen", "小鸡厨房", false));
         modelFields.addField(aiKitchen = new BooleanModelField("aiKitchen", "小鸡大厨", false));
         modelFields.addField(aiKitchenCook = new BooleanModelField("aiKitchenCook", "小鸡大厨 | 自动做美食", false)
@@ -5064,6 +5066,9 @@ public class AntFarm extends ModelTask {
     /** 加饭卡背包只放得下 5 张，兑多了也用不掉，超出部分白花乐币 */
     private static final int BIG_EATER_DAILY_LIMIT = 5;
 
+    /** 商品名里认加饭卡的关键字：配置页滑块上限和执行时的上限用同一个判断 */
+    private static final String BIG_EATER_NAME = "加饭卡";
+
     /** 商品名：优先用本轮服务端回包，没拉到时退回本地名称映射 */
     private String skuName(String skuId) {
         JSONObject sku = skuInfo.get(skuId);
@@ -5080,7 +5085,7 @@ public class AntFarm extends ModelTask {
      * 名字查不到时不设限，避免误伤其它商品。
      */
     private int skuDailyLimit(String skuId) {
-        return skuName(skuId).contains("加饭卡") ? BIG_EATER_DAILY_LIMIT : 0;
+        return skuName(skuId).contains(BIG_EATER_NAME) ? BIG_EATER_DAILY_LIMIT : 0;
     }
 
     // 获取乐币购买商店列表

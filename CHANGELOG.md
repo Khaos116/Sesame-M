@@ -8,6 +8,8 @@
 
 ## 2026-12-05
 
+- fix（未提交）：加饭卡的兑奖数量滑块上限由字段的 0..100 改成单项 5（`SelectAndCountModelField.limitByName`/`maxForName` 按选项名匹配，其它商品不受影响），原来长量程下很难停在 2；滑块上限与业务上限共用 `BIG_EATER_NAME`/`BIG_EATER_DAILY_LIMIT`，已存的超限值按上限显示。
+
 - release `556efb16`：版本号 1.3.4→1.3.5，《版本更新说明》新增 v1.3.5 段落（WebDAV 整机同步、配置整包、加饭卡 5 次上限、回前台卡顿缓解）；尚未打包正式包，未跑 Release/R8，未实机验证。
 
 - perf `e054dd66`：缓解「后台不杀支付宝、回前台在庄园卡死」——被动拼图扫描轮数 8→3 并给同一页面加 30 秒冷却（庄园是 XRiver 小程序页，每次 resume 都会触发，每轮都是主线程整树遍历 + 全窗口 PixelCopy + 整张位图分析）；`findWebView` 改倒序且命中即返回（原来正序走完整棵树只为留最后一个命中）；通知栏刷新从主线程挪到控制线程（`sendText` 要抢 `Statistics.class` 监视器，`save()` 持锁写外部存储）。新增 `checks/check_puzzle_passive_scan.py`。

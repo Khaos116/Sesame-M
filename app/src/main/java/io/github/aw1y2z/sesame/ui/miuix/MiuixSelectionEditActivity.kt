@@ -449,14 +449,20 @@ fun SelectionEditContent(
                                         )
                                     }
                                 } else {
-                                    var sliderValue by remember(opt.id) { mutableFloatStateOf((counts[opt.id] ?: defaultCount).toFloat()) }
+                                    // 上限按选项取：加饭卡这类小量程的选项在 0..100 的滑块上要停在 2 很难拖。
+                                    // 已存的值超过本选项上限时按上限显示（业务侧也按上限执行），下次拖动才会落盘。
+                                    val f = liveField as? SelectAndCountModelField
+                                    val optMin = f?.valueRangeMin ?: 0f
+                                    val optMax = f?.maxForName(opt.name) ?: 100f
+                                    var sliderValue by remember(opt.id, optMax) {
+                                        mutableFloatStateOf(
+                                            (counts[opt.id] ?: defaultCount).toFloat().coerceIn(optMin, optMax)
+                                        )
+                                    }
                                     SliderPreference(
                                         title = "数量",
                                         value = sliderValue,
-                                        valueRange = run {
-                                            val f = liveField as? SelectAndCountModelField
-                                            (f?.valueRangeMin ?: 0f)..(f?.valueRangeMax ?: 100f)
-                                        },
+                                        valueRange = optMin..optMax,
                                         valueText = sliderValue.roundToInt().toString(),
                                         onValueChange = { sliderValue = it },
                                         onValueChangeFinished = {

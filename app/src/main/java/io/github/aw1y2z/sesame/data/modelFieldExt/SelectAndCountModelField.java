@@ -9,6 +9,7 @@ import io.github.aw1y2z.sesame.data.ModelField;
 import io.github.aw1y2z.sesame.data.modelFieldExt.common.SelectModelFieldFunc;
 import io.github.aw1y2z.sesame.entity.IdAndName;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -55,6 +56,30 @@ public class SelectAndCountModelField extends ModelField<Map<String, Integer>> i
         this.valueRangeMin = (float) min;
         this.valueRangeMax = (float) max;
         this.selectListFunc = selectListFunc;
+    }
+
+    /**
+     * 按选项名关键字设置单个选项的数量上限。命中时滑块上限用这个值，
+     * 不改字段整体的 valueRangeMax（别的选项还得能拖到 100）。
+     * 配上限的目的就是让小量程的选项好拖：0..100 的滑块上要停在 2 很难。
+     */
+    private final Map<String, Integer> nameLimits = new LinkedHashMap<>();
+
+    public SelectAndCountModelField limitByName(String keyword, int max) {
+        nameLimits.put(keyword, max);
+        return this;
+    }
+
+    /** 选项名命中关键字就返回它的上限，否则返回字段上限 */
+    public float maxForName(String optionName) {
+        if (optionName != null) {
+            for (Map.Entry<String, Integer> entry : nameLimits.entrySet()) {
+                if (optionName.contains(entry.getKey())) {
+                    return entry.getValue();
+                }
+            }
+        }
+        return valueRangeMax;
     }
 
     @Override

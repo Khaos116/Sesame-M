@@ -19,7 +19,7 @@ FARM = "model/task/antFarm/AntFarm.java"
 loop = method(FARM, "private void gameCenterBuyMallItem()")
 sku_name = method(FARM, "private String skuName(String skuId)")
 sku_limit = method(FARM, "private int skuDailyLimit(String skuId)")
-assert "BIG_EATER_DAILY_LIMIT" in sku_limit and "加饭卡" in sku_limit
+assert "BIG_EATER_DAILY_LIMIT" in sku_limit and "BIG_EATER_NAME" in sku_limit
 
 cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1/org.json/json"
 jars = list(cache.glob("*/*/json-*.jar"))
@@ -73,6 +73,7 @@ public class MallLimitCheck {
 @@SKU_LIMIT@@
 
     static final int BIG_EATER_DAILY_LIMIT = @@LIMIT@@;
+    static final String BIG_EATER_NAME = "@@NAME@@";
 
     static JSONObject sku(String name) throws Exception {
         return new JSONObject().put("skuName", name);
@@ -133,11 +134,27 @@ farm_text = (Path(__file__).resolve().parent.parent
 limit = farm_text.split("private static final int BIG_EATER_DAILY_LIMIT = ")[1].split(";")[0].strip()
 assert limit == "5", limit
 
+name = farm_text.split('private static final String BIG_EATER_NAME = "')[1].split('"')[0]
+assert name == "加饭卡", name
+
+# 配置页滑块的上限必须跟业务上限同源，否则「加饭卡最多 5 次」只在执行时成立，
+# 页面上还是 0..100 的长量程，停在 2 都很难。
+root = Path(__file__).resolve().parent.parent
+field = (root / "app/src/main/java/io/github/aw1y2z/sesame/data/modelFieldExt/SelectAndCountModelField.java").read_text(encoding="utf-8")
+assert "public float maxForName(" in field
+assert "return valueRangeMax;" in field, "未命中关键字的选项必须回落到字段上限"
+assert ".limitByName(BIG_EATER_NAME, BIG_EATER_DAILY_LIMIT)" in farm_text
+editor = (root / "app/src/main/java/io/github/aw1y2z/sesame/ui/miuix/MiuixSelectionEditActivity.kt").read_text(encoding="utf-8")
+assert "f?.maxForName(opt.name) ?: 100f" in editor, "滑块上限必须按选项取"
+assert "valueRange = optMin..optMax" in editor
+assert "coerceIn(optMin, optMax)" in editor, "已存的超限值必须按上限显示"
+
 for placeholder, body in (("@@LOOP@@", loop), ("@@SKU_NAME@@", sku_name),
-                          ("@@SKU_LIMIT@@", sku_limit), ("@@LIMIT@@", limit)):
+                          ("@@SKU_LIMIT@@", sku_limit), ("@@LIMIT@@", limit), ("@@NAME@@", name)):
     code = code.replace(placeholder, body)
 # 隔离桩是静态类，生产体里的实例调用保持原样即可；仅去掉 private static 常量的重复声明。
 code = code.replace("    private static final int BIG_EATER_DAILY_LIMIT = 5;\n", "")
+code = code.replace('    private static final String BIG_EATER_NAME = "%s";\n' % name, "")
 
 with tempfile.TemporaryDirectory(prefix="sesame-mall-") as directory:
     path = Path(directory)
