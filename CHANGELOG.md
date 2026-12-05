@@ -8,6 +8,8 @@
 
 ## 2026-12-05
 
+- release（未提交）：重出 1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261205_125658.apk`（1.3.5/2301，构建源码 `9670686f`，干净工作区 clean + `--no-build-cache`），含结果卡片内边距修复；Release/R8 与 `lintVitalNormalRelease` 通过，原 v2 签名、16 KB 对齐，SHA-256 `de3601f35f33578f67220546ab55c1e35b048bb4b0e92b3bf489d7a3481d47be`；R8 映射按该包留存，124141 与 115202 两个旧包作废。回归 106 个脚本全通过（`check_account_switch`/`check_merge_config`/`check_settings_io` 首轮因 clean 删掉 Debug javac 产物而失败，补编后 PASS，非代码回归），未实机验证。
+
 - fix `03aeaf43`：WebDAV 结果卡片补 `insideMargin = PaddingValues(8.dp)`（`CardDefaults.InsideMargin` 是 0，文字贴 16dp 圆角被裁）。
 
 - release `e7bd4488`：重出 1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261205_124141.apk`（1.3.5/2297，构建源码 `2809eb53`，干净工作区 clean + `--no-build-cache`），含 WebDAV 页重做与 Compose 预览；Release/R8 与 `lintVitalNormalRelease` 通过，原 v2 签名、16 KB 对齐、`INTERNET`/`usesCleartextTraffic`/`MiuixWebDavActivity` 已在包内核对，SHA-256 `42eb140a6ee421a2f2375bdff4ad5a39a42c29f5cdc9a083f8e2de19139baaca`；R8 映射按该包留存，11:52 那个旧包作废，未实机验证。
