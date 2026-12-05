@@ -50,7 +50,18 @@ public final class PuzzleCaptchaSolver {
 
     private static final long POLL_MS = 1000L;
     private static final int MAX_POLLS = 60;
-    private static final int PASSIVE_POLLS = 8;
+    /**
+     * 被动扫描的轮数。每一轮都是「主线程整树找 WebView + 全窗口 PixelCopy 回读 + 整张位图逐像素分析」，
+     * 小程序页（庄园就是 XRiver 小程序）的 WebView 必然满足尺寸条件，所以每次切回前台都要付这份钱。
+     * 8 轮 ≈ 8 张全屏 ARGB_8888 位图，恢复前台那一瞬间最卡，故降到 3 轮。
+     */
+    private static final int PASSIVE_POLLS = 3;
+
+    /** 同一个页面切后台再回来的冷却：窗口期内不再重复连续扫描 */
+    private static final long PASSIVE_COOLDOWN_MS = 30_000L;
+
+    /** 上次被动扫描过的页面与时刻；仅主线程访问，页面销毁后随 WeakHashMap 自动清掉 */
+    private static final Map<Object, Long> PASSIVE_LAST = new WeakHashMap<>();
     private static final int MAX_CAPTURES_PER_WINDOW = 12;
     private static final int DEFAULT_ATTEMPTS = 4;
     private static final int ATTEMPTS_LIMIT = 5;
@@ -143,10 +154,25 @@ public final class PuzzleCaptchaSolver {
      * 平时不写验证记录，识别到拼图滑块才转为正常流程。已经在监视时不打断也不延长。
      */
     public static void armPassive(String source) {
+        armPassive(source, null);
+    }
+
+    /**
+     * @param page 触发页面（Activity），用于同页面冷却；传 null 则不做冷却
+     */
+    public static void armPassive(String source, Object page) {
         long armedGeneration = TaskLifecycle.generation();
         MAIN.post(() -> {
             if (polling || !isEnabled()) {
                 return;
+            }
+            if (page != null) {
+                Long last = PASSIVE_LAST.get(page);
+                long now = System.currentTimeMillis();
+                if (last != null && now - last < PASSIVE_COOLDOWN_MS) {
+                    return; // 同一页面刚扫过：切后台再回来不重复付这份代价
+                }
+                PASSIVE_LAST.put(page, now);
             }
             quiet = true;
             maxPolls = PASSIVE_POLLS;
@@ -283,22 +309,24 @@ public final class PuzzleCaptchaSolver {
         }
     }
 
+    /**
+     * 找验证码所在的 WebView。倒序遍历子节点并命中即返回：后添加的子节点画在上层，
+     * 验证码总在最上面那层，所以**必须倒序**——正序取第一个会命中底下那张页面。
+     * <p>原实现正序走完整棵树只为留下最后一个命中，等价于倒序的第一个命中，
+     * 却要把每个节点都递归一遍：小程序页这棵树很大，而这是主线程每秒一次的扫描。
+     */
     private static View findWebView(View view) {
         if (view == null) {
             return null;
         }
-        View nested = null;
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
+            for (int i = group.getChildCount() - 1; i >= 0; i--) {
                 View candidate = findWebView(group.getChildAt(i));
                 if (candidate != null) {
-                    nested = candidate;
+                    return candidate;
                 }
             }
-        }
-        if (nested != null) {
-            return nested;
         }
         return isWebView(view) ? view : null;
     }

@@ -1259,12 +1259,27 @@ public class ApplicationHook extends XposedModule {
 
     private static void execHandler() {
         if (!init || mainTask == null || AccountSwitchController.isBusy()) return;
-        try {
-            NotificationUtil.setRunning();
-        } catch (Exception e) {
-            Log.printStackTrace(e);
-        }
+        postNotification(NotificationUtil::setRunning);
         startMainTask();
+    }
+
+    /**
+     * 通知栏刷新一律扔到控制线程。{@code sendText()} 要读 {@code Statistics}，而它的
+     * {@code getData/save/load} 共用 {@code Statistics.class} 监视器，{@code save()} 在持锁期间
+     * 往外部存储写 statistics.json——在主线程刷通知等于让宿主界面排在一次写盘后面。
+     */
+    private static void postNotification(Runnable update) {
+        try {
+            getControlHandler().post(() -> {
+                try {
+                    update.run();
+                } catch (Throwable t) {
+                    Log.printStackTrace(t);
+                }
+            });
+        } catch (Throwable t) {
+            Log.printStackTrace(t);
+        }
     }
 
     /** 起跳失败或取不到间隔时的兜底排期间隔（下限 1 分钟，避免自旋） */
@@ -1304,11 +1319,7 @@ public class ApplicationHook extends XposedModule {
                 execDelayedHandler(FALLBACK_INTERVAL);
                 return;
             }
-            try {
-                NotificationUtil.setRunning();
-            } catch (Exception e) {
-                Log.printStackTrace(e);
-            }
+            postNotification(NotificationUtil::setRunning);
             startMainTask();
         }
     };
@@ -1361,14 +1372,14 @@ public class ApplicationHook extends XposedModule {
     private static void execDelayedHandler(long delayMillis) {
         if (mainHandler == null || !TaskLifecycle.isOpen()) return;
         scheduledGeneration = TaskLifecycle.generation();
-        // 调度时立即记录下次执行时间，所有任务完成时 updateLastExecText 会一并写入
-        try {
-            NotificationUtil.setNextExecTime(System.currentTimeMillis() + delayMillis);
+        // 调度时立即记录下次执行时间，所有任务完成时 updateLastExecText 会一并写入。
+        // 时刻在这里算好再带过去：控制线程稍后才执行，不能用它执行时的 now。
+        final long nextExecAt = System.currentTimeMillis() + delayMillis;
+        postNotification(() -> {
+            NotificationUtil.setNextExecTime(nextExecAt);
             NotificationUtil.flushNextExecText();
-        } catch (Exception e) {
-            Log.printStackTrace(e);
-        }
-        long newExecAt = System.currentTimeMillis() + delayMillis;
+        });
+        long newExecAt = nextExecAt;
         if (tickScheduled) {
             // 后写覆盖前写（如 reLogin 覆盖"定时执行"）会让原排期静默失效，记一行便于归因
             Log.record("排期被覆盖：原定 " + TimeUtil.getTimeStr(scheduledExecAt) + " → 改为 " + TimeUtil.getTimeStr(newExecAt));

@@ -22,6 +22,9 @@ public class SchedulerCheck {
     static class AccountSwitchController { static boolean busy; static boolean isBusy() { return busy; } }
     static class ModelTask { static boolean pending; static boolean hasPendingMainTask() { return pending; } }
     static class NotificationUtil { static void setRunning() {} }
+
+    /** 生产代码把通知刷新投到控制线程（避免主线程等 Statistics.class 上的写盘锁）；这里同步跑，调度语义不变 */
+    static void postNotification(Runnable update) { update.run(); }
     static class Log { static void printStackTrace(Throwable t) {} }
     static void startMainTask() { mainTask.startTask(false); }
     @@LIFECYCLE@@

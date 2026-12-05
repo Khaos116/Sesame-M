@@ -219,10 +219,11 @@ public class SimplePageManager {
                             mClassLoader = activity.getClassLoader();
                             String activityName = activity.getClass().getName().toLowerCase(java.util.Locale.ROOT);
                             // H5 容器：XRiver / Nebula / H5Activity，加上登录/首页（GR 在 XRiver 和登录页挂验证码处理器，
-                            // 另有 "*" 兜底）；被动扫描只静默扫 8 秒，识别到拼图滑块才转正常流程
+                            // 另有 "*" 兜底）；被动扫描只静默扫几秒（轮数见 PuzzleCaptchaSolver.PASSIVE_POLLS，同页面有冷却），识别到拼图滑块才转正常流程
                             if (activityName.contains("xriver") || activityName.contains("nebula")
                                     || activityName.contains("h5activity") || activityName.endsWith(".alipaylogin")) {
-                                PuzzleCaptchaSolver.armPassive("Activity " + activity.getClass().getSimpleName());
+                                // 带上 Activity：同一页面切后台再回来有冷却，不重复连续扫描
+                                PuzzleCaptchaSolver.armPassive("Activity " + activity.getClass().getSimpleName(), activity);
                             }
                             triggerActivity();
                         }
