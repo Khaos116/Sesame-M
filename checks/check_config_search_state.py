@@ -10,6 +10,10 @@ import subprocess
 import tempfile
 import zipfile
 
+# Kotlin 版本跟项目 build.gradle 的 kotlinVersion 对齐，避免升版后检查脚本找不到 jar。
+KOTLIN_VERSION = re.search(r"kotlinVersion\s*=\s*'([^']+)'",
+    (Path(__file__).resolve().parents[1] / "build.gradle").read_text(encoding="utf-8")).group(1)
+
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
 UI = ROOT / "app/src/main/java/io/github/aw1y2z/sesame/ui/miuix"
@@ -539,7 +543,7 @@ with tempfile.TemporaryDirectory(prefix="sesame-config-search-") as temporary:
     runtime_version = runtime_aar.parents[1].name
     with zipfile.ZipFile(runtime_aar) as archive:
         runtime.write_bytes(archive.read("classes.jar"))
-    dependencies = [runtime, artifact("org.jetbrains.kotlin", "kotlin-stdlib", "2.4.0"),
+    dependencies = [runtime, artifact("org.jetbrains.kotlin", "kotlin-stdlib", KOTLIN_VERSION),
                     artifact("org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm", "1.10.2"),
                     artifact("androidx.collection", "collection-jvm"),
                     artifact("org.jetbrains", "annotations", "13.0")]
@@ -549,12 +553,12 @@ with tempfile.TemporaryDirectory(prefix="sesame-config-search-") as temporary:
             annotations.write_bytes(archive.read("classes.jar"))
         dependencies.append(annotations)
     classpath = os.pathsep.join(map(str, [work] + dependencies))
-    compiler = artifact("org.jetbrains.kotlin", "kotlin-compiler-embeddable", "2.4.0")
-    plugin = artifact("org.jetbrains.kotlin", "kotlin-compose-compiler-plugin-embeddable", "2.4.0")
+    compiler = artifact("org.jetbrains.kotlin", "kotlin-compiler-embeddable", KOTLIN_VERSION)
+    plugin = artifact("org.jetbrains.kotlin", "kotlin-compose-compiler-plugin-embeddable", KOTLIN_VERSION)
     compiler_path = os.pathsep.join(map(str, [compiler,
         artifact("org.jetbrains.kotlin", "kotlin-reflect", "1.6.10"),
-        artifact("org.jetbrains.kotlin", "kotlin-script-runtime", "2.4.0"),
-        artifact("org.jetbrains.kotlin", "kotlin-build-tools-api", "2.4.0")]))
+        artifact("org.jetbrains.kotlin", "kotlin-script-runtime", KOTLIN_VERSION),
+        artifact("org.jetbrains.kotlin", "kotlin-build-tools-api", KOTLIN_VERSION)]))
     source = work / "ConfigSearchCheck.kt"
     source.write_text(code, encoding="utf-8")
     subprocess.run(["java", "-Xms16m", "-Xmx256m", "-XX:+UseSerialGC", "-cp",

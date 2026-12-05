@@ -9,6 +9,10 @@ import subprocess
 import sys
 import tempfile
 
+# Kotlin 版本跟项目 build.gradle 的 kotlinVersion 对齐，避免升版后检查脚本找不到 jar。
+KOTLIN_VERSION = re.search(r"kotlinVersion\s*=\s*'([^']+)'",
+    (Path(__file__).resolve().parents[1] / "build.gradle").read_text(encoding="utf-8")).group(1)
+
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent / "audit_regressions"))
 from run import method, SOURCE
@@ -17,7 +21,7 @@ source_path = "ui/miuix/MiuixLogViewerActivity.kt"
 source = (SOURCE / source_path).read_text(encoding="utf-8")
 cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
 coordinates = [
-    ("org.jetbrains.kotlin", name, "2.4.0") for name in
+    ("org.jetbrains.kotlin", name, KOTLIN_VERSION) for name in
     ("kotlin-compiler-embeddable", "kotlin-build-tools-api", "kotlin-stdlib", "kotlin-script-runtime", "kotlin-daemon-embeddable")
 ] + [("org.jetbrains.kotlin", "kotlin-reflect", "1.6.10"),
      ("org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm", "1.8.0"),

@@ -6,6 +6,10 @@ import subprocess
 import tempfile
 import sys
 
+# Kotlin 版本跟项目 build.gradle 的 kotlinVersion 对齐，避免升版后检查脚本找不到 jar。
+KOTLIN_VERSION = re.search(r"kotlinVersion\s*=\s*'([^']+)'",
+    (Path(__file__).resolve().parents[1] / "build.gradle").read_text(encoding="utf-8")).group(1)
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "app/src/main/java/io/github/aw1y2z/sesame"
 UI = SOURCE / "ui/miuix"
@@ -187,9 +191,9 @@ fun main()=runBlocking {
     }.items():
         code = code.replace(marker, value)
     kt = work / 'ActionsCheck.kt';kt.write_text(code, encoding='utf-8')
-    stdlib = artifact('org.jetbrains.kotlin','kotlin-stdlib','2.4.0')
+    stdlib = artifact('org.jetbrains.kotlin','kotlin-stdlib',KOTLIN_VERSION)
     coroutine = artifact('org.jetbrains.kotlinx','kotlinx-coroutines-core-jvm','1.10.2')
-    compiler = [artifact('org.jetbrains.kotlin',name,version) for name,version in [('kotlin-compiler-embeddable','2.4.0'),('kotlin-reflect','1.6.10'),('kotlin-script-runtime','2.4.0'),('kotlin-build-tools-api','2.4.0')]]
+    compiler = [artifact('org.jetbrains.kotlin',name,version) for name,version in [('kotlin-compiler-embeddable',KOTLIN_VERSION),('kotlin-reflect','1.6.10'),('kotlin-script-runtime',KOTLIN_VERSION),('kotlin-build-tools-api',KOTLIN_VERSION)]]
     compiler += [stdlib,coroutine,artifact('org.jetbrains','annotations','13.0')]
     cp = os.pathsep.join(map(str,[work,stdlib,coroutine]))
     subprocess.run(['java','-Xmx256m','-cp',os.pathsep.join(map(str,compiler)),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',cp,'-d',str(work),str(kt)],check=True,timeout=90)
