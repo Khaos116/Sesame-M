@@ -290,7 +290,8 @@ private fun WebDavForm(
             // 结果固定显示在表单上方：原来操作期间整段表单被「取消」按钮顶掉，
             // 操作完表单重建、滚动位置回到顶部，看着像自己退回去了，而结果那行还在页面最底下。
             if (message.isNotEmpty()) {
-                Card {
+                // CardDefaults.InsideMargin 是 PaddingValues(0.dp)，不自己给内边距文字会贴着圆角被裁
+                Card(insideMargin = PaddingValues(8.dp)) {
                     Text(message, style = MiuixTheme.textStyles.body1)
                 }
             }
