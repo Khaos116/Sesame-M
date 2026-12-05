@@ -326,7 +326,7 @@ public class AntFarm extends ModelTask {
         modelFields.addField(drawGameCenterAward = new BooleanModelField("drawGameCenterAward", "小鸡乐园 | 游戏宝箱", false));
         modelFields.addField(gameCenterBuyMallItem = new BooleanModelField("gameCenterBuyMallItem", "小鸡乐园 | 乐园集市", false));
         // 兑奖次数下限设为 1：勾选即至少兑奖 1 次，避免默认 0 导致勾选不生效
-        modelFields.addField(gameCenterBuyMallItemList = new SelectAndCountModelField("gameCenterBuyMallItemList", "小鸡乐园 | 兑奖", new LinkedHashMap<>(), GameCenterMallItem::getList, "请填写兑奖次数(每日)", 1, 100).setDependsOn("gameCenterBuyMallItem"));
+        modelFields.addField(gameCenterBuyMallItemList = new SelectAndCountModelField("gameCenterBuyMallItemList", "小鸡乐园 | 兑奖", new LinkedHashMap<>(), GameCenterMallItem::getList, "请填写兑奖次数(每日)；加饭卡最多5次", 1, 100).setDependsOn("gameCenterBuyMallItem"));
         modelFields.addField(kitchen = new BooleanModelField("kitchen", "小鸡厨房", false));
         modelFields.addField(aiKitchen = new BooleanModelField("aiKitchen", "小鸡大厨", false));
         modelFields.addField(aiKitchenCook = new BooleanModelField("aiKitchenCook", "小鸡大厨 | 自动做美食", false)
@@ -5041,9 +5041,15 @@ public class AntFarm extends ModelTask {
             Map<String, Integer> buyList = gameCenterBuyMallItemList.getValue();
             for (Map.Entry<String, Integer> entry : buyList.entrySet()) {
                 String skuId = entry.getKey();
-                Integer count = entry.getValue();
-                if (count == null || count < 0) {
+                Integer configured = entry.getValue();
+                if (configured == null || configured < 0) {
                     continue;
+                }
+                int count = configured;
+                int limit = skuDailyLimit(skuId);
+                if (limit > 0 && count > limit) {
+                    Log.record("小鸡乐园兑奖：[" + skuName(skuId) + "]每日上限" + limit + "次，配置的" + count + "次按上限执行");
+                    count = limit;
                 }
                 while (Status.canGameCenterBuyMallItemToday(skuId, count) && BuyMallItem(skuId)) {
                     TimeUtil.sleep(3000);
@@ -5053,6 +5059,28 @@ public class AntFarm extends ModelTask {
         } catch (Throwable t) {
             Log.err(TAG, "gameCenterBuyMallItem err:", t);
         }
+    }
+
+    /** 加饭卡背包只放得下 5 张，兑多了也用不掉，超出部分白花乐币 */
+    private static final int BIG_EATER_DAILY_LIMIT = 5;
+
+    /** 商品名：优先用本轮服务端回包，没拉到时退回本地名称映射 */
+    private String skuName(String skuId) {
+        JSONObject sku = skuInfo.get(skuId);
+        String name = sku == null ? "" : sku.optString("skuName");
+        if (name.isEmpty()) {
+            String cached = GameCenterMallItemMap.getMap().get(skuId);
+            name = cached == null ? "" : cached;
+        }
+        return name;
+    }
+
+    /**
+     * 单个商品的每日兑奖上限；0 表示只按配置和服务端额度走。
+     * 名字查不到时不设限，避免误伤其它商品。
+     */
+    private int skuDailyLimit(String skuId) {
+        return skuName(skuId).contains("加饭卡") ? BIG_EATER_DAILY_LIMIT : 0;
     }
 
     // 获取乐币购买商店列表
