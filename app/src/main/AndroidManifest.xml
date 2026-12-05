@@ -22,6 +22,13 @@
         android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!--
+      WebDAV 备份/恢复要从模块 App 进程直连用户自己的服务器（util/WebDavBackup.java 走 OkHttp）。
+      733c40f0 删 WebDAV 时这条权限一起删掉了，不加回来每次请求都是
+      SocketException: socket failed: EPERM。只有这一个功能用网络，其它链路都不发请求。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
@@ -32,12 +39,14 @@
     </queries>
 
     <!--
-      不再声明 usesCleartextTraffic：本 APK 不发起请求，明文 http 是否放行取决于
-      支付宝自己的网络安全配置，与本 APK 无关。
+      usesCleartextTraffic：WebDAV 页的「允许 HTTP」开关要真能用。API 28+ 默认禁明文，
+      不放行的话勾了开关照样被平台拦掉。真正的门是页面里的开关本身——
+      WebDavBackup 构造时不允许 HTTP 就直接拒绝非 HTTPS 地址，默认关闭。
     -->
     <application
         android:name=".SesameApplication"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:icon="@drawable/logo"
         android:label="@string/app_name"
         android:description="@string/module_description"
@@ -87,6 +96,11 @@
 
         <activity
             android:name=".ui.miuix.MiuixFriendStatsActivity"
+            android:exported="false"
+            android:resizeableActivity="true" />
+
+        <activity
+            android:name=".ui.miuix.MiuixWebDavActivity"
             android:exported="false"
             android:resizeableActivity="true" />
 

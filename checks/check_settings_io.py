@@ -5,6 +5,10 @@ import re
 import subprocess
 import tempfile
 
+# Kotlin 版本跟项目 build.gradle 的 kotlinVersion 对齐，避免升版后检查脚本找不到 jar。
+KOTLIN_VERSION = re.search(r"kotlinVersion\s*=\s*'([^']+)'",
+    (Path(__file__).resolve().parents[1] / "build.gradle").read_text(encoding="utf-8")).group(1)
+
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "app/src/main/java/io/github/aw1y2z/sesame/ui/miuix"
 CACHE = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
@@ -125,6 +129,14 @@ object Model { fun initAllModel() { Storage.touch() } }
 object FileUtil {
     var backups = 0
     var deletes = 0
+    // 整包导出/导入要用到的主目录与账号目录：隔离到临时目录，语义与生产一致
+    val MAIN_DIRECTORY_FILE: File = java.nio.file.Files.createTempDirectory("settings-root-").toFile()
+    fun getUserConfigDirectoryFile(uid: String?): File {
+        val dir = if (uid.isNullOrEmpty()) MAIN_DIRECTORY_FILE
+        else File(File(MAIN_DIRECTORY_FILE, "config"), uid)
+        dir.mkdirs()
+        return dir
+    }
     fun accountLabel(uid: String): String = io.github.aw1y2z.sesame.util.AccountFolderName.displayLabel(uid)
     fun backupConfigV2BeforeWrite(uid: String) { Storage.touch(); backups++ }
     fun backupConfigV2WithRolling(uid: String) { Storage.touch() }
@@ -135,7 +147,11 @@ class Resolver {
     var text = ""
     var output: java.io.OutputStream? = java.io.ByteArrayOutputStream()
     var outputCalls = 0
-    fun openInputStream(uri: String): java.io.InputStream? { Storage.touch(); return text.byteInputStream() }
+    var binary: ByteArray? = null
+    fun openInputStream(uri: String): java.io.InputStream? {
+        Storage.touch()
+        return binary?.inputStream() ?: text.byteInputStream()
+    }
     fun openOutputStream(uri: String): java.io.OutputStream? { Storage.touch(); outputCalls++; return output }
 }
 class Context { val contentResolver = Resolver() }
@@ -205,12 +221,12 @@ fun main() {
     naming.prepareExport { Main.checkMain(); exportNames += it }
     check(Storage.entered.await(2, TimeUnit.SECONDS) && exportNames.isEmpty())
     Storage.release.countDown(); Main.settle()
-    check(exportNames == listOf("[C176]-config_v2.json"))
+    check(exportNames == listOf("[C176]-config.zip"))
     load(null)
     Settings(null).prepareExport { Main.checkMain(); exportNames += it }; Main.settle()
     load("missing")
     Settings("missing").prepareExport { Main.checkMain(); exportNames += it }; Main.settle()
-    check(exportNames == listOf("[C176]-config_v2.json", "[默认]-config_v2.json", "[missing]-config_v2.json"))
+    check(exportNames == listOf("[C176]-config.zip", "[默认]-config.zip", "[missing]-config.zip"))
     val rejectedNames = ToastUtil.messages.size
     naming.prepareExport { error("stale owner opened file picker") }
     check(ToastUtil.messages.size == rejectedNames + 1)
@@ -377,6 +393,26 @@ fun main() {
     settings.importConfig("uri"); Main.settle()
     check(file.readText() == original && ToastUtil.messages.last().contains("文件已导入") && !settings.canEditConfig())
     ConfigPreload.fail = false
+    // 整包往返：导出带上账号目录里的选项名称映射，导入后在新目录里原样恢复
+    load("A")
+    val accountDir = FileUtil.getUserConfigDirectoryFile("A")
+    File(accountDir, "gameCenterMallItem.json").writeText("{\"SKU1\":\"加饭卡\"}")
+    File(FileUtil.MAIN_DIRECTORY_FILE, "AntFarmDoFarmTask.json").writeText("{\"T1\":\"打扫鸡屋\"}")
+    File(FileUtil.MAIN_DIRECTORY_FILE, "status.json").writeText("{\"flags\":{\"a\":1}}")
+    val packed = java.io.ByteArrayOutputStream()
+    settings.applicationContext.contentResolver.output = packed
+    settings.exportConfig("uri"); Main.settle()
+    check(ToastUtil.messages.last() == "导出成功！")
+    val bundleBytes = packed.toByteArray()
+    check(ConfigBundle.isBundle(bundleBytes))
+    File(accountDir, "gameCenterMallItem.json").delete()
+    load("A")
+    settings.applicationContext.contentResolver.binary = bundleBytes
+    settings.importConfig("uri"); Main.settle()
+    check(ToastUtil.messages.last().startsWith("导入成功") && ToastUtil.messages.last().contains("名称映射"))
+    check(File(accountDir, "gameCenterMallItem.json").readText().contains("加饭卡"))
+    check(!File(FileUtil.MAIN_DIRECTORY_FILE, "config").resolve("A").resolve("status.json").exists())
+    settings.applicationContext.contentResolver.binary = null
     load("A")
     settings.applicationContext.contentResolver.output = null
     settings.exportConfig("uri"); Main.settle()
@@ -429,6 +465,9 @@ for marker, value in {
 }.items():
     code = code.replace(marker, value)
 code = code.replace('android.net.Uri', 'String').replace('android.util.Log', 'AndroidLog').replace('util.AtomicConfigFile.write', 'util.SettingsAtomicBoundary.write')
+# 整包导入把写盘入口当方法引用传进 ConfigBundle，同样要走注入失败的原子写边界。
+code = code.replace('util.AtomicConfigFile::write', 'util.SettingsAtomicBoundary::write')
+code = code.replace('ConfigBundle.', 'io.github.aw1y2z.sesame.util.ConfigBundle.')
 
 # Real loader and typed setter; only model registration/files/logging/environment are isolated.
 config_source = (UI.parents[1] / "data/ConfigV2.java").read_text(encoding="utf-8")
@@ -526,10 +565,10 @@ public final class SettingsAtomicBoundary {
         });
     }
 }''', encoding="utf-8")
-        stdlib = artifact("org.jetbrains.kotlin", "kotlin-stdlib", "2.4.0")
+        stdlib = artifact("org.jetbrains.kotlin", "kotlin-stdlib", KOTLIN_VERSION)
         compiler = [artifact("org.jetbrains.kotlin", name, version) for name, version in [
-            ("kotlin-compiler-embeddable", "2.4.0"), ("kotlin-reflect", "1.6.10"),
-            ("kotlin-script-runtime", "2.4.0"), ("kotlin-build-tools-api", "2.4.0")]]
+            ("kotlin-compiler-embeddable", KOTLIN_VERSION), ("kotlin-reflect", "1.6.10"),
+            ("kotlin-script-runtime", KOTLIN_VERSION), ("kotlin-build-tools-api", KOTLIN_VERSION)]]
         compiler += [stdlib, artifact("org.jetbrains", "annotations", "13.0"),
                      artifact("org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm", "1.10.2")]
         path = work / "SettingsCheck.kt"
@@ -542,7 +581,9 @@ public final class SettingsAtomicBoundary {
                        for line in (ROOT / "local.properties").read_text().splitlines() if line.startswith("sdk.dir="))
         android = next((Path(sdk) / "platforms").glob("android-37*/android.jar"))
         cp = os.pathsep.join(map(str, [work, stdlib, classes, android] + jackson))
-        subprocess.run(["javac", "-encoding", "UTF-8", "-cp", cp, "-d", str(work), str(atomic), str(boundary), str(java_replay), str(account_folder)], check=True, timeout=30)
+        bundle = ROOT / "app/src/main/java/io/github/aw1y2z/sesame/util/ConfigBundle.java"
+        subprocess.run(["javac", "-encoding", "UTF-8", "-cp", cp, "-d", str(work), str(atomic), str(boundary),
+                        str(java_replay), str(account_folder), str(bundle)], check=True, timeout=60)
         subprocess.run(["java", "-Xmx256m", "-cp", os.pathsep.join(map(str, compiler)),
                         "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-stdlib", "-no-reflect",
                         "-classpath", cp, "-d", str(work), str(path)], check=True, timeout=90)

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import io.github.aw1y2z.sesame.data.ConfigPreload
+import io.github.aw1y2z.sesame.util.ConfigBundle
 import io.github.aw1y2z.sesame.data.ConfigV2
 import io.github.aw1y2z.sesame.data.Model
 import io.github.aw1y2z.sesame.data.ModelField
@@ -118,19 +119,42 @@ class MiuixSettingsActivity : MiuixConfigActivity() {
         val context = applicationContext
         var written = false
         var started = false
+        // 整包已经写进去过文件：写到一半失败时不能再提示「原配置未修改」
+        var touched = false
+        var restored = ""
         runEditorIo(reload = true, work = {
             started = true
-            val text = resolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
+            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: throw IllegalArgumentException("empty config")
-            val node = JsonUtil.toNode(text) as? com.fasterxml.jackson.databind.JsonNode
-            require(node != null && node.isObject && node.path("modelFieldsMap").isObject) { "not a config_v2 json" }
-            // 先验证内部反序列化，不让 load() 的恢复/重置兜底把错误导入伪装成成功。
-            // 只构造临时字段 Map，不调用会修改注册模型的 ConfigV2.setModelFieldsMap。
-            JsonUtil.copyMapper().readValue(node.path("modelFieldsMap").toString(),
-                object : com.fasterxml.jackson.core.type.TypeReference<Map<String, io.github.aw1y2z.sesame.data.ModelFields>>() {})
+            if (bytes.size > ConfigBundle.MAX_TOTAL_BYTES) throw IllegalArgumentException("config too large")
+            val bundle = ConfigBundle.isBundle(bytes)
+            // 整包与旧版单文件都要能导入；整包先整体校验，任一条目不合法即整包拒绝。
+            val text = if (bundle) "" else bytes.toString(Charsets.UTF_8)
+            // 整包里的 config_v2.json 与旧版单文件走同一套校验：
+            // 内部字段必须能反序列化，否则坏配置落盘后由 load() 的重置兜底冲掉原配置。
+            val configText = if (bundle) ConfigBundle.configOf(bytes) else text
+            if (configText != null) {
+                val node = JsonUtil.toNode(configText) as? com.fasterxml.jackson.databind.JsonNode
+                require(node != null && node.isObject && node.path("modelFieldsMap").isObject) { "not a config_v2 json" }
+                // 只构造临时字段 Map，不调用会修改注册模型的 ConfigV2.setModelFieldsMap。
+                JsonUtil.copyMapper().readValue(node.path("modelFieldsMap").toString(),
+                    object : com.fasterxml.jackson.core.type.TypeReference<Map<String, io.github.aw1y2z.sesame.data.ModelFields>>() {})
+            }
             FileUtil.backupConfigV2BeforeWrite(uid ?: "")
             FileUtil.backupConfigV2WithRolling(if (uid.isNullOrEmpty()) "默认" else uid)
-            io.github.aw1y2z.sesame.util.AtomicConfigFile.write(text, ConfigPreload.getConfigFile(uid))
+            if (bundle) {
+                // 整包是多个文件，写到第 N 个才失败时前面的已经落盘：逐个记下来，
+                // 单文件导入是一次原子替换，失败即原样，不走这条。
+                val result = ConfigBundle.read(bytes, FileUtil.MAIN_DIRECTORY_FILE,
+                    FileUtil.getUserConfigDirectoryFile(uid), ConfigPreload.getConfigFile(uid),
+                    { content, target ->
+                        io.github.aw1y2z.sesame.util.AtomicConfigFile.write(content, target)
+                        touched = true
+                    })
+                restored = "，名称映射 ${result.accountFiles + result.sharedFiles} 份"
+            } else {
+                io.github.aw1y2z.sesame.util.AtomicConfigFile.write(text, ConfigPreload.getConfigFile(uid))
+            }
             written = true
             Model.initAllModel()
             ConfigPreload.prepare(uid)
@@ -139,10 +163,14 @@ class MiuixSettingsActivity : MiuixConfigActivity() {
             success
         }, onSuccess = {
             fieldsVersion++
-            ToastUtil.show(this, "导入成功！")
+            ToastUtil.show(this, "导入成功$restored！")
         }, onFailure = {
-            if (started && !written) SettingsIo.restoreUnchanged(uid)
-            ToastUtil.show(this, if (written) "文件已导入，但加载失败，请返回重新打开" else "导入失败，原配置未修改")
+            if (started && !written && !touched) SettingsIo.restoreUnchanged(uid)
+            ToastUtil.show(this, when {
+                written -> "文件已导入，但加载失败，请返回重新打开"
+                touched -> "导入中断，配置可能已部分写入，请重新导入或用备份恢复"
+                else -> "导入失败，原配置未修改"
+            })
         })
     }
 
@@ -152,7 +180,7 @@ class MiuixSettingsActivity : MiuixConfigActivity() {
         runEditorIo(work = {
             name = if (uid.isNullOrEmpty()) "默认" else FileUtil.accountLabel(uid)
             true
-        }, onSuccess = { onReady("[$name]-config_v2.json") },
+        }, onSuccess = { onReady("[$name]-config.zip") },
             onFailure = { ToastUtil.show(this, "导出失败，请稍后重试") })
     }
 
@@ -161,7 +189,12 @@ class MiuixSettingsActivity : MiuixConfigActivity() {
         val resolver = applicationContext.contentResolver
         runEditorIo(work = {
             val output = resolver.openOutputStream(uri) ?: throw IllegalStateException("cannot open output")
-            output.use { stream -> ConfigPreload.getConfigFile(uid).inputStream().use { it.copyTo(stream) } }
+            // 整包：config_v2.json + 账号目录与共享目录里的选项名称映射，
+            // 否则换设备后按 id 存的勾选在配置页里查不到名字。
+            output.use { stream ->
+                ConfigBundle.write(stream, FileUtil.MAIN_DIRECTORY_FILE,
+                    FileUtil.getUserConfigDirectoryFile(uid), ConfigPreload.getConfigFile(uid))
+            }
             true
         }, onSuccess = { ToastUtil.show(this, "导出成功！") },
             onFailure = { ToastUtil.show(this, "导出失败！") })
