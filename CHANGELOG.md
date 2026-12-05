@@ -8,9 +8,9 @@
 
 ## 2026-12-05
 
-- fix（未提交）：按用户反馈重做 WebDAV 页——密码改用 miuix `TextField`（原来是无边框的 `BasicTextField`，看着像没有输入框）并带显示/隐藏；地址、用户名、密码和「允许 HTTP」存模块私有 SharedPreferences（`webdav`），另给「清除已保存的密码」，凭据不进配置文件、整包和上传内容；测试连接/同步/备份的结果改为表单上方常驻卡片 + 一次 Toast，操作期间表单不再被「取消」整段顶掉（原来表单重建会把滚动位置带回顶部，看着像自动退出）；两个整机同步按钮改上下通栏；范围单选把选钮移到行尾、行高压到 44dp（文字左边距从约 47dp 降到 16dp，与开关行对齐）；同步结果一个范围一行。
-- feat（未提交）：WebDAV 页拆成无状态 `WebDavForm` + `WebDavBody`（Scaffold/滚动壳）与 `WebDavActions`（默认空实现），补 `@Preview`（360x1800 / 360x900）；新增 `ui-tooling-preview`（正式包）与 `ui-tooling`（仅 debug）依赖。预览画的是不带 Scaffold、不带滚动的 `WebDavForm`，且必须给 `widthDp`，否则无界宽度下 `fillMaxWidth()` 失效、布局失真。
-- docs（未提交）：MyFix 新增第 12 条「不要加 Kotlin Lombok 编译器插件」——IDE 快速修复写的 `kotlin.lombok` id 不存在，按正确 id 接上又会和手写 `getName()` 撞成 overload resolution ambiguity；`app/build.gradle` 顶部同步留注释。
+- fix `4839f2e7`：按用户反馈重做 WebDAV 页——密码改用 miuix `TextField`（原来是无边框的 `BasicTextField`，看着像没有输入框）并带显示/隐藏；地址、用户名、密码和「允许 HTTP」存模块私有 SharedPreferences（`webdav`），另给「清除已保存的密码」，凭据不进配置文件、整包和上传内容；测试连接/同步/备份的结果改为表单上方常驻卡片 + 一次 Toast，操作期间表单不再被「取消」整段顶掉（原来表单重建会把滚动位置带回顶部，看着像自动退出）；两个整机同步按钮改上下通栏；范围单选把选钮移到行尾、行高压到 44dp（文字左边距从约 47dp 降到 16dp，与开关行对齐）；同步结果一个范围一行。
+- feat `4839f2e7`：WebDAV 页拆成无状态 `WebDavForm` + `WebDavBody`（Scaffold/滚动壳）与 `WebDavActions`（默认空实现），补 `@Preview`（360x1800 / 360x900）；新增 `ui-tooling-preview`（正式包）与 `ui-tooling`（仅 debug）依赖。预览画的是不带 Scaffold、不带滚动的 `WebDavForm`，且必须给 `widthDp`，否则无界宽度下 `fillMaxWidth()` 失效、布局失真。
+- docs `4839f2e7`：MyFix 新增第 12 条「不要加 Kotlin Lombok 编译器插件」——IDE 快速修复写的 `kotlin.lombok` id 不存在，按正确 id 接上又会和手写 `getName()` 撞成 overload resolution ambiguity；`app/build.gradle` 顶部同步留注释。
 
 - release `400cdd5f`：1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261205_115202.apk`（1.3.5/2293，构建源码 `32241e0f`，干净工作区 clean + `--no-build-cache`），Release/R8 与 `lintVitalNormalRelease` 通过，原 v2 签名、16 KB 对齐、`INTERNET`/`usesCleartextTraffic`/`MiuixWebDavActivity` 已在包内核对，SHA-256 `e4739246c09d012595f631cf0e5babe1daa2f33e38e271162c3ad9286ef39d94`；R8 映射按该包留存，未实机验证。
 
