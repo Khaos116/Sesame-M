@@ -20,11 +20,21 @@ def jar(group, artifact, version=None):
     bumps in app/build.gradle do not break this check."""
     root = CACHE / group / artifact
     assert root.is_dir(), f"Missing installed dependency: {artifact}"
+    def jars(name):
+        return [path for path in (root / name).glob("*/*.jar")
+                if not re.search(r"-(sources|javadoc)\.", path.name)]
+
+    def order(name):
+        return [int(part) if part.isdigit() else -1 for part in name.split(".")]
+
     if version is None:
-        version = max((path.name for path in root.iterdir() if path.is_dir()),
-                      key=lambda name: [int(part) if part.isdigit() else -1 for part in name.split(".")])
-    paths = [path for path in (root / version).glob("*/*.jar")
-             if not re.search(r"-(sources|javadoc)\.", path.name)]
+        # 取最新的**带 jar**的版本：缓存里可能只解析过某个版本的 .pom/.module 而没下 jar
+        # （Gradle 同步探测依赖时会留下这种目录），按目录名直接取最新会指向一个空版本。
+        candidates = sorted((path.name for path in root.iterdir() if path.is_dir()),
+                            key=order, reverse=True)
+        version = next((name for name in candidates if jars(name)), None)
+        assert version, f"Missing installed dependency: {artifact} (no jar in cache)"
+    paths = jars(version)
     assert paths, f"Missing installed dependency: {artifact} {version}"
     return paths[0]
 

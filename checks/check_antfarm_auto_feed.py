@@ -56,7 +56,9 @@ public class AutoFeedCheck {
   void run(){try(TaskLifecycle.Work w=TaskLifecycle.enter(generation)){if(w!=null)action.run();}}}
  static class Farm {boolean awardTroughFullThisRun;
   String TAG="Farm",ownerFarmId="farm";static final String CODE_FEED_TROUGH_FULL="331",SPACE_TYPE_CHICK_FAMILY="FAMILY";
-  boolean enabled=true,throwTool,farmTaskAwardBusy;int foodStock=360,foodStockLimit=1800,unReceiveTaskAward;TaskAttemptPolicy.ProbeResult probeFarmStatus(String key){return TaskAttemptPolicy.ProbeResult.UNKNOWN;}Field feedAnimal=new Field(),useAccelerateTool=new Field(),useBigEaterTool=new Field(),family=new Field();IntField sleepMinutes=new IntField();Animal ownerAnimal=new Animal();
+  boolean enabled=true,throwTool,farmTaskAwardBusy;int foodStock=360,foodStockLimit=1800,unReceiveTaskAward;
+  boolean makeSnackForAwardSpace(int requiredSpace){return false;} // 饲料兑换面包默认关闭，桩里按未开启处理
+  TaskAttemptPolicy.ProbeResult probeFarmStatus(String key){return TaskAttemptPolicy.ProbeResult.UNKNOWN;}Field feedAnimal=new Field(),useAccelerateTool=new Field(),useBigEaterTool=new Field(),family=new Field();IntField sleepMinutes=new IntField();Animal ownerAnimal=new Animal();
   Map<String,ChildModelTask> tasks=new LinkedHashMap<>();boolean isEnable(){return enabled;}boolean hasChildTask(String id){return tasks.containsKey(id);}void removeChildTask(String id){tasks.remove(id);}boolean addChildTask(ChildModelTask t){tasks.put(t.id,t);return true;}
 
   void useAccelerateTool(){if(throwTool)throw new IllegalStateException("tool");}void useFarmTool(String id,AntFarm.ToolType t){}void checkUnReceiveTaskAward(){}

@@ -128,6 +128,8 @@ public class AntFarm extends ModelTask {
      * <p>槽满与任务无关，继续领只会逐个被拒、刷出一串相同的错误（每轮开头重置，见 {@link #run()}）。
      */
     private boolean awardTroughFullThisRun = false;
+    /** 本轮已确认面包机不可用或兑换失败：不再重复发请求，等下一轮重新查 */
+    private boolean snackMachineUnusableThisRun = false;
     private double finalScore = 0d;
     private int foodInTrough = 0;
 
@@ -174,6 +176,8 @@ public class AntFarm extends ModelTask {
     private boolean rankingFoodRefillBusy;
     private BooleanModelField useNewEggTool;
     private BooleanModelField useFullRewardTool;
+    /** 面包机：饲料仓装不下奖励时，把多余饲料兑换成面包腾位（默认关） */
+    private BooleanModelField useFeedToMakeSnack;
     private BooleanModelField rewardStealTool;
     private BooleanModelField rewardShareTool;
     private SelectModelField rewardOrnamentTools;
@@ -250,6 +254,7 @@ public class AntFarm extends ModelTask {
         modelFields.addField(useFullRewardTool = new BooleanModelField("useFullRewardTool", "道具奖励 | 满仓先用一张再领", false).setDescription("按已开启工具策略腾一格；每次只用一张，库存或效果未确认时保留奖励。蹭饭/救济须开启下方缺粮策略，装扮须明确选择等级并允许服务端选择新套装"));
         modelFields.addField(rewardStealTool = new BooleanModelField("rewardStealTool", "奖励腾位 | 自家缺粮使用蹭饭卡", false).setDependsOn("useFullRewardTool").setDescription("仅自家小鸡在家饥饿且库存与食槽合计不足一餐180g时提交一张；蹭饭去向由服务端选择，回查粮食增加或小鸡已到其他庄园蹭饭才确认"));
         modelFields.addField(rewardShareTool = new BooleanModelField("rewardShareTool", "奖励腾位 | 自家缺粮使用救济卡", false).setDependsOn("useFullRewardTool").setDescription("仅自家小鸡在家饥饿且粮食不足180g时提交一张；回查粮食增加才确认"));
+        modelFields.addField(useFeedToMakeSnack = new BooleanModelField("useFeedToMakeSnack", "饲料兑换面包", false).setDescription("仅在饲料仓装不下待领奖励、且服务端返回面包机活动开放时兑换；按缺少的空间向上取整计算份数，先预留投喂(180g)和雇佣(每只50g)所需饲料；兑换后按回包的面包份数和饲料扣减量双重确认，活动未开放或确认失败则本轮不再尝试"));
         modelFields.addField(rewardOrnamentTools = new SelectModelField("rewardOrnamentTools", "奖励腾位 | 服务端选择新套装的卡等级", new LinkedHashSet<>(), () -> Arrays.asList(
                 new CustomOption("ORDINARY_ORNAMENT_TOOL", "普通装扮补签卡"), new CustomOption("ADVANCE_ORNAMENT_TOOL", "高级装扮补签卡"),
                 new CustomOption("RARE_ORNAMENT_TOOL", "稀有装扮补签卡"))).setDependsOn("useFullRewardTool").setDescription("默认不选；只在实时列表存在未拥有套装且所选卡有库存时尝试，等级资格及具体套装由服务端决定，不保证可用；库存减少一张且原未拥有套装转为已获得才确认"));
@@ -464,6 +469,7 @@ public class AntFarm extends ModelTask {
         try {
             farmTaskAwardBusy = false;
             awardTroughFullThisRun = false;
+            snackMachineUnusableThisRun = false;
             if (enterFarm() == null) {
                 return;
             }
@@ -3003,7 +3009,7 @@ public class AntFarm extends ModelTask {
                     return false;
                 }
                 int awardCount = jo.optInt("awardCount");
-                if (awardCount + foodStock > foodStockLimit) {
+                if (awardCount + foodStock > foodStockLimit && !makeSnackForAwardSpace(awardCount)) {
                     return false;
                 }
                 int currentContinuousCount = jo.optInt("currentContinuousCount");
@@ -3350,6 +3356,9 @@ public class AntFarm extends ModelTask {
                 if (awardCount + foodStock > foodStockLimit) {
                     if (isSmallPieceReward) {
                         Log.record("饲料领取🎖️任务[" + task.optString("title", "") + "]小额[" + awardCount + "个]直接领取");
+                    } else if (makeSnackForAwardSpace(awardCount)) {
+                        Log.record("饲料领取🎖️任务[" + task.optString("title", "") + "]已兑换面包腾出["
+                                + awardCount + "g]空间，继续领取");
                     } else {
                         unReceiveTaskAward++;
                         if (unReceiveTaskAward == 1) Log.record("饲料领取：跳过[" + task.optString("title", "") + "]，待领=" + awardCount
@@ -3408,6 +3417,116 @@ public class AntFarm extends ModelTask {
             Log.err(TAG, "receiveFarmTaskAward err:", t);
         }
         return false;
+    }
+
+    /** 投喂一次小鸡的饲料用量 */
+    private static final int FEED_ONE_MEAL = 180;
+
+    /** 雇佣一只小鸡的饲料用量 */
+    private static final int HIRE_ONE_ANIMAL = 50;
+
+    /**
+     * 领奖前腾饲料空间：饲料仓装不下待领奖励时，把多余饲料兑换成面包。
+     * 只在用户开启且服务端返回面包机活动开放时发请求，兑换份数按缺少的空间向上取整，
+     * 并先预留投喂和雇佣所需饲料，不动用户要用的那部分。
+     * 兑换结果按回包的面包份数和饲料扣减量双重确认，任一处不符就当失败，本轮不再尝试。
+     *
+     * @param requiredSpace 这份奖励需要的饲料空间总量（g），即待领奖励量；
+     *                      缺口由本方法按当前库存自己算，调用方不要先减一次剩余空间
+     * @return true 表示腾出的空间已经够放下这份奖励
+     */
+    private boolean makeSnackForAwardSpace(int requiredSpace) {
+        if (useFeedToMakeSnack == null || !useFeedToMakeSnack.getValue() || snackMachineUnusableThisRun) {
+            return false;
+        }
+        if (requiredSpace <= 0) {
+            return true;
+        }
+        try {
+            String userId = UserIdMap.getCurrentUid();
+            if (userId == null || userId.isEmpty()) {
+                return false;
+            }
+            // 和 enterFarm() 走同一个两参重载（farmId 传空）：本项目验证过这个回包带 dynamicGlobalConfig，
+            // 单参重载的请求体不同，不确定会不会返回面包机信息
+            JSONObject home = MyUtils.newJSONObject(AntFarmRpcCall.enterFarm("", userId));
+            if (!MessageUtil.checkMemo(TAG, home)) {
+                snackMachineUnusableThisRun = true;
+                return false;
+            }
+            JSONObject globalConfig = home.optJSONObject("dynamicGlobalConfig");
+            JSONObject machine = globalConfig == null ? null : globalConfig.optJSONObject("snackMachineInfo");
+            if (machine == null || !machine.optBoolean("enabled")) {
+                snackMachineUnusableThisRun = true;
+                Log.record("饲料兑换面包🍞面包机活动未开放，本轮不再尝试");
+                return false;
+            }
+            int cost = machine.optInt("costFood", 0);
+            if (cost <= 0) {
+                snackMachineUnusableThisRun = true;
+                Log.record("饲料兑换面包🍞未返回有效的单份饲料用量，本轮不再尝试");
+                return false;
+            }
+            JSONObject farm = home.optJSONObject("farmVO");
+            if (farm == null) {
+                return false;
+            }
+            int stock = farm.optInt("foodStock", -1);
+            int limit = farm.optInt("foodStockLimit", -1);
+            if (stock < 0 || limit <= 0) {
+                Log.record("饲料兑换面包🍞饲料库存回查未返回有效数量，本次不兑换");
+                return false;
+            }
+            foodStock = stock;
+            foodStockLimit = limit;
+            int missing = requiredSpace - (limit - stock);
+            if (missing <= 0) {
+                return true;
+            }
+            if (requiredSpace > limit) {
+                Log.record("饲料兑换面包🍞需要的空间[" + requiredSpace + "g]超过饲料仓上限[" + limit + "g]，无法腾出");
+                return false;
+            }
+            int reserved = feedAnimal.getValue() ? FEED_ONE_MEAL : 0;
+            if (hireAnimalType.getValue() != HireAnimalType.NONE) {
+                JSONObject subFarm = farm.optJSONObject("subFarmVO");
+                JSONArray animalArray = subFarm == null ? null : subFarm.optJSONArray("animals");
+                // 回包没给小鸡列表时按"还能雇满 3 只"保守预留，宁可少兑换也不占用雇佣的饲料
+                int hireCount = animalArray == null ? 3 : Math.max(0, 3 - animalArray.length());
+                reserved += hireCount * HIRE_ONE_ANIMAL;
+            }
+            int count = (missing + cost - 1) / cost;
+            int spend = count * cost;
+            if (spend > stock - reserved) {
+                Log.record("饲料兑换面包🍞需保留[" + reserved + "g]用于投喂和雇佣，剩余饲料无法腾出["
+                        + requiredSpace + "g]奖励空间");
+                return false;
+            }
+            JSONObject result = MyUtils.newJSONObject(AntFarmRpcCall.makeSnack(count));
+            if (!MessageUtil.checkMemo(TAG, result)) {
+                snackMachineUnusableThisRun = true;
+                return false;
+            }
+            int snackCount = result.optInt("snackCount", -1);
+            int afterStock = result.optInt("foodStock", -1);
+            if (snackCount != count || afterStock != stock - spend) {
+                // 份数或扣减量和预期不符：可能只兑换了一部分，不能当成功继续领奖
+                snackMachineUnusableThisRun = true;
+                Log.record("饲料兑换面包🍞结果未确认[面包=" + snackCount + "/" + count + "，饲料="
+                        + afterStock + "/" + (stock - spend) + "g]，本轮不再尝试");
+                return false;
+            }
+            foodStock = afterStock;
+            Log.farm("饲料兑换面包🍞[" + result.optString("snackName", "面包") + "x" + count + "]#消耗["
+                    + spend + "g饲料]#剩余[" + foodStock + "g]");
+            return foodStockLimit - foodStock >= requiredSpace;
+        } catch (TaskCancelledException e) {
+            throw e;
+        } catch (Throwable t) {
+            snackMachineUnusableThisRun = true;
+            Log.err(TAG, "makeSnackForAwardSpace err:", t);
+            return false;
+        }
     }
 
     private void checkUnReceiveTaskAward() {
@@ -4579,7 +4698,8 @@ public class AntFarm extends ModelTask {
                     if (!jo.optBoolean("received")) {
                         String singleDesc = jo.optString("singleDesc");
                         int awardCount = jo.optInt("awardCount");
-                        if (singleDesc.contains("饲料") && awardCount + foodStock > foodStockLimit) {
+                        if (singleDesc.contains("饲料") && awardCount + foodStock > foodStockLimit
+                                && !makeSnackForAwardSpace(awardCount)) {
                             Log.record("暂停领取[" + awardCount + "]克饲料，上限为[" + foodStockLimit + "]克");
                             break;
                         }

@@ -100,6 +100,8 @@ public class ToolRewardCheck {
         String TAG = "Farm";
         String ownerFarmId = "owner";
         int foodStock, foodStockLimit, unReceiveTaskAward;
+        // 饲料兑换面包默认关闭：本检查只验证道具腾位，桩里当成未开启（不腾出空间）
+        boolean makeSnackForAwardSpace(int requiredSpace) { return false; }
         int farmTaskListCalls;
         boolean farmTaskAwardBusy;
         Set<String> farmTaskAttempted;

@@ -340,6 +340,12 @@ public class AntFarmRpcCall {
         return ApplicationHook.requestString("com.alipay.antfarm.sign", "[{\"requestType\":\"NORMAL\"," + "\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"version\":\"" + VERSION + "\"}]");
     }
 
+    /** 面包机：把饲料兑换成面包，count 为兑换份数 */
+    public static String makeSnack(int count) {
+        return ApplicationHook.requestString("com.alipay.antfarm.makeSnack",
+            "[{\"count\":" + count + ",\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\"}]");
+    }
+
     public static String initFarmGame(String gameType) {
         if ("flyGame".equals(gameType)) {
             return ApplicationHook.requestString("com.alipay.antfarm.initFarmGame", "[{\"gameType\":\"flyGame\"," + "\"requestType\":\"RPC\",\"sceneCode\":\"FLAYGAME\"," + "\"source\":\"FARM_game_yundongfly\"," + "\"toolTypes\":\"ACCELERATETOOL,SHARETOOL,NONE\",\"version\":\"\"}]");

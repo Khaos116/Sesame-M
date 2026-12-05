@@ -14,6 +14,8 @@ public class FarmFlowCheck {
  static final String TAG="farm";static final int MAX_FARM_TASK_ROUNDS=20;
  boolean farmTaskAwardBusy;Set<String> farmTaskAttempted;
  int foodStock=0,foodStockLimit=1800,unReceiveTaskAward;
+ boolean makeSnackForAwardSpace(int requiredSpace){return false;} // 饲料兑换面包默认关闭，桩里按未开启处理
+
  enum TaskStatus {TODO,FINISHED,RECEIVED}
  static class Field {Set<String> value=new HashSet<>();Set<String> getValue(){return value;}}
  Field AntFarmDoFarmTaskList=new Field();
