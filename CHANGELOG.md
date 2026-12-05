@@ -8,6 +8,8 @@
 
 ## 2026-12-05
 
+- release（未提交）：1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261205_115202.apk`（1.3.5/2293，构建源码 `32241e0f`，干净工作区 clean + `--no-build-cache`），Release/R8 与 `lintVitalNormalRelease` 通过，原 v2 签名、16 KB 对齐、`INTERNET`/`usesCleartextTraffic`/`MiuixWebDavActivity` 已在包内核对，SHA-256 `e4739246c09d012595f631cf0e5babe1daa2f33e38e271162c3ad9286ef39d94`；R8 映射按该包留存，未实机验证。
+
 - fix `13540539`：加饭卡的兑奖数量滑块上限由字段的 0..100 改成单项 5（`SelectAndCountModelField.limitByName`/`maxForName` 按选项名匹配，其它商品不受影响），原来长量程下很难停在 2；滑块上限与业务上限共用 `BIG_EATER_NAME`/`BIG_EATER_DAILY_LIMIT`，已存的超限值按上限显示。
 
 - release `556efb16`：版本号 1.3.4→1.3.5，《版本更新说明》新增 v1.3.5 段落（WebDAV 整机同步、配置整包、加饭卡 5 次上限、回前台卡顿缓解）；尚未打包正式包，未跑 Release/R8，未实机验证。
