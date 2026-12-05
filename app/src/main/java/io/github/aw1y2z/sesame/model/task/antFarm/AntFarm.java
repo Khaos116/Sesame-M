@@ -3357,7 +3357,7 @@ public class AntFarm extends ModelTask {
                     if (isSmallPieceReward) {
                         Log.record("饲料领取🎖️任务[" + task.optString("title", "") + "]小额[" + awardCount + "个]直接领取");
                     } else if (makeSnackForAwardSpace(awardCount)) {
-                        Log.record("饲料领取🎖️任务[" + task.optString("title", "") + "]已兑换面包腾出["
+                        Log.record("饲料领取🎖️任务[" + task.optString("title", "") + "]饲料仓已有["
                                 + awardCount + "g]空间，继续领取");
                     } else {
                         unReceiveTaskAward++;
@@ -4705,6 +4705,10 @@ public class AntFarm extends ModelTask {
                         }
                         jo = MyUtils.newJSONObject(AntFarmRpcCall.drawLotteryPlus());
                         if (MessageUtil.checkMemo(TAG, jo)) {
+                            if (singleDesc.contains("饲料")) {
+                                // 不同步会让本轮后面的领奖按偏小的库存误判"仓里还有空位"，直接撞上槽满
+                                add2FoodStock(awardCount);
+                            }
                             Log.farm("惊喜礼包🎁[" + singleDesc + "*" + awardCount + "]");
                         }
                     } else {

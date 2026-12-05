@@ -43,6 +43,8 @@ assert "foodStockLimit - foodStock))" not in sign and "foodStockLimit - foodStoc
 # 惊喜礼包的饲料奖励同样接入
 gift = method(FARM, "    private void drawLotteryPlus(JSONObject lotteryPlusInfo)")
 assert "makeSnackForAwardSpace(awardCount)" in gift
+# 领到饲料必须同步内存库存，否则本轮后面的领奖按偏小的 foodStock 误判仓里还有空位
+assert "add2FoodStock(awardCount);" in gift
 # RPC 协议固定
 rpc = (SOURCE / "model/task/antFarm/AntFarmRpcCall.java").read_text(encoding="utf-8")
 assert "com.alipay.antfarm.makeSnack" in rpc
