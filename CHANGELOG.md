@@ -8,7 +8,7 @@
 
 ## 2026-12-05
 
-- release `TBD`：重出 1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261205_134844.apk`（1.3.5/2307，构建源码 `b2409550`，干净工作区 clean + `--no-build-cache`），含饲料兑换面包及惊喜礼包库存同步；Release/R8 与 `lintVitalNormalRelease` 通过，原 v2 签名、16 KB 对齐，SHA-256 `4267163e693b0a4618c8549758322de06aff58dbc4d133f65029f0daeb81859c`；R8 映射按该包留存 `mapping-1.3.5_20261205_134844.zip`，125658 及更早的 1.3.5 包作废。回归 108 个脚本全通过，未实机验证。
+- release `e09cf7a5`：重出 1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261205_134844.apk`（1.3.5/2307，构建源码 `b2409550`，干净工作区 clean + `--no-build-cache`），含饲料兑换面包及惊喜礼包库存同步；Release/R8 与 `lintVitalNormalRelease` 通过，原 v2 签名、16 KB 对齐，SHA-256 `4267163e693b0a4618c8549758322de06aff58dbc4d133f65029f0daeb81859c`；R8 映射按该包留存 `mapping-1.3.5_20261205_134844.zip`，125658 及更早的 1.3.5 包作废。回归 108 个脚本全通过，未实机验证。
 
 - fix `e8735a33`：惊喜礼包领到饲料后补 `add2FoodStock(awardCount)`——接入兑换面包腾位后真能领到了，不同步内存库存会让本轮后面的签到/饲料任务按偏小的 `foodStock` 误判仓里有空位、直接撞 `CODE_FEED_TROUGH_FULL`；顺带把饲料任务那条日志改成「饲料仓已有[Ng]空间」，原文案在回查发现空间已够、没真兑换时不准确。
 
