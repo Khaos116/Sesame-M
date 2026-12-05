@@ -8,9 +8,9 @@
 
 ## 2026-12-05
 
-- feat `TBD`：移植 AG 的饲料兑换面包（`com.alipay.antfarm.makeSnack`）。新增开关 `useFeedToMakeSnack`（默认关），饲料仓装不下待领奖励时（签到、饲料任务领奖、惊喜礼包三处挂点）先查 `enterFarm` 的 `dynamicGlobalConfig.snackMachineInfo`，活动开放且 `costFood` 有效才兑换；份数按缺口向上取整，先预留投喂 180g 与雇佣每只 50g（回包无小鸡列表按还能雇 3 只保守预留），兑换后按 `snackCount` 与 `foodStock` 扣减量双重确认，活动未开放或确认失败置本轮标记不再重试（每轮 `run()` 重置）。没跟 AG 同提交的任务流改造（FINISHED 进待领、取消轮次上限、七日礼包独立查领），M 的任务流是另一套。三项必查：JSON 全走 `MyUtils.newJSONObject` + `.opt*()` 并判空，不涉及时区。新增 `checks/check_farm_make_snack.py`（18 例）；`check_antfarm_tool_reward`/`check_antfarm_auto_feed`/`check_farm_task_flow` 补 `makeSnackForAwardSpace` 桩（按开关关闭返回 false）。未实机验证：面包机回包字段名照 AG 实现，未抓包核对。
+- feat `d919b26c`：移植 AG 的饲料兑换面包（`com.alipay.antfarm.makeSnack`）。新增开关 `useFeedToMakeSnack`（默认关），饲料仓装不下待领奖励时（签到、饲料任务领奖、惊喜礼包三处挂点）先查 `enterFarm` 的 `dynamicGlobalConfig.snackMachineInfo`，活动开放且 `costFood` 有效才兑换；份数按缺口向上取整，先预留投喂 180g 与雇佣每只 50g（回包无小鸡列表按还能雇 3 只保守预留），兑换后按 `snackCount` 与 `foodStock` 扣减量双重确认，活动未开放或确认失败置本轮标记不再重试（每轮 `run()` 重置）。没跟 AG 同提交的任务流改造（FINISHED 进待领、取消轮次上限、七日礼包独立查领），M 的任务流是另一套。三项必查：JSON 全走 `MyUtils.newJSONObject` + `.opt*()` 并判空，不涉及时区。新增 `checks/check_farm_make_snack.py`（18 例）；`check_antfarm_tool_reward`/`check_antfarm_auto_feed`/`check_farm_task_flow` 补 `makeSnackForAwardSpace` 桩（按开关关闭返回 false）。未实机验证：面包机回包字段名照 AG 实现，未抓包核对。
 
-- fix `TBD`：`check_webdav_backup.py` 的依赖解析改成取最新**带 jar** 的版本——Gradle 缓存里出现了只有 `.pom`/`.module` 的 okhttp `5.3.2`（项目用 `4.12.0`），按目录名取最新会指向空目录报 `Missing installed dependency`。
+- fix `d919b26c`：`check_webdav_backup.py` 的依赖解析改成取最新**带 jar** 的版本——Gradle 缓存里出现了只有 `.pom`/`.module` 的 okhttp `5.3.2`（项目用 `4.12.0`），按目录名取最新会指向空目录报 `Missing installed dependency`。
 
 - release `e5958370`：重出 1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261205_125658.apk`（1.3.5/2301，构建源码 `9670686f`，干净工作区 clean + `--no-build-cache`），含结果卡片内边距修复；Release/R8 与 `lintVitalNormalRelease` 通过，原 v2 签名、16 KB 对齐，SHA-256 `de3601f35f33578f67220546ab55c1e35b048bb4b0e92b3bf489d7a3481d47be`；R8 映射按该包留存，124141 与 115202 两个旧包作废。回归 106 个脚本全通过（`check_account_switch`/`check_merge_config`/`check_settings_io` 首轮因 clean 删掉 Debug javac 产物而失败，补编后 PASS，非代码回归），未实机验证。
 
