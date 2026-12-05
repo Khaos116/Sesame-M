@@ -6,6 +6,27 @@
 写作约定：每天一节，每次改动一条（`- 类型 commit：一句话`），单条约一行、尽量不超 150 字，只写改了什么加关键取舍；
 推理过程、日志证据、被否掉的方案不写入（要查时看 `git log` / 当次对话记录）。已写超的由整理人直接压缩，原文在 git 历史里可找回。
 
+## 2026-12-05
+
+- perf `e054dd66`：缓解「后台不杀支付宝、回前台在庄园卡死」——被动拼图扫描轮数 8→3 并给同一页面加 30 秒冷却（庄园是 XRiver 小程序页，每次 resume 都会触发，每轮都是主线程整树遍历 + 全窗口 PixelCopy + 整张位图分析）；`findWebView` 改倒序且命中即返回（原来正序走完整棵树只为留最后一个命中）；通知栏刷新从主线程挪到控制线程（`sendText` 要抢 `Statistics.class` 监视器，`save()` 持锁写外部存储）。新增 `checks/check_puzzle_passive_scan.py`。
+
+- fix `4406b5b1`：WebDAV 恢复后加回 `INTERNET` 权限与 `usesCleartextTraffic`——2a7aeab1（2026-11-08，「模块 App 不再申请联网」）把两者删了，恢复 WebDAV 却没加回来，模块 App 进程里每个请求都是 `SocketException: socket failed: EPERM`，「允许 HTTP」开关也会被平台拦掉；`check_manifest_permissions.py` 加了「有 WebDavBackup.java 就必须有这两条」的守卫。
+- fix `4406b5b1`：`WebDavBackup.isAccountId` 的 uid 正则由 `{1,80}` 对齐到 `AccountFolderName.isValidUid` 的 `{1,128}`，否则长度 81..128 的账号目录在磁盘上合法、却被 `localScopes` 静默跳过，云端永远没有这个账号。
+
+- fix `4406b5b1`：WebDAV 恢复/整机拉取后的重载改走带令牌的受控通道 `HostBridge.send`，原先发的裸广播 `...sesame.restart` 宿主早已不注册、是死代码；`restart` 有 10 秒频控，整机拉取只发一次不带 userId 的 `restart`，含全局设置时另发一次 `reloadConfig`，不再按账号循环发。
+
+- fix `4406b5b1`：修 WebDAV/整包审查反馈 6 项——`appConfig.json` 校验改按形态判（布尔/整数/null），`agreementVersion`、`agreementAcceptedAt` 不再让上传恢复整机同步全部报错；整包收录放宽到「值是字符串或一层扁平对象」以带上好友表 `friend.json`（换设备后好友勾选能显示名字），`self.json` 排除。
+- fix `4406b5b1`：整包里的 `config_v2.json` 补上与旧版单文件一致的字段反序列化校验（新增 `ConfigBundle.configOf`），坏配置不再落盘后被 `ConfigV2.load()` 重置冲掉；导入写盘已开始再失败时提示「可能已部分写入」而不是「原配置未修改」。
+- fix `4406b5b1`：`pullAll` 改为先全部下载校验再统一落盘，中途失败本地保持原样；写盘阶段失败时报出已覆盖的范围。空范围导出/上传当场失败，不再产出 0 条目空 Zip；WebDAV 页账号列表随操作结果重读，整机拉取新建的账号目录会出现。
+- feat `4406b5b1`：WebDAV 页加「测试连接」按钮（`WebDavBackup.probe()`，只发一次 PROPFIND 并报目录里的文件数，不读写配置）；拉取阶段改为连整包内容一起预校验（`ConfigBundle.validate`），坏整包不再等到落盘循环才发现；拉取失败时对本机所有范围补发一次重载，前面已覆盖的账号不用等重启支付宝。
+
+## 2026-12-04
+
+- feat `4406b5b1`：按用户要求恢复 WebDAV 并扩成整机同步（设置TAB入口/Manifest/客户端回 733c40f0 前），上传改为配置整包，新增「本地配置覆盖到云端」「拉取云端配置覆盖本地」，覆盖 `config/` 下每个账号目录（含还没有 config_v2.json 的），固定名覆盖、永不 DELETE，云端或本机多出来的账号不动；解除 MyFix 第 6 条排除，负向检查改回正向。
+- feat `4406b5b1`：新增 `util/ConfigBundle.java`，配置导出/导入改 `[账号]-config.zip` 整包，带上账号目录与主目录的选项名称映射（修「导入后小鸡乐园兑奖加饭卡/篱笆卡勾选不显示」），共享映射按磁盘已有键优先合并，当日状态/风控/统计/自动拉黑不入包，旧版单文件仍可导入。
+- feat `c82f061c`：小鸡乐园兑奖给加饭卡加每日 5 次上限（背包只放得下 5 张），名字优先取服务端 skuName、退回本地映射，查不到名字不设限；其它商品沿用配置次数。
+- fix `1a4cdb91`：5 个检查脚本写死的 Kotlin 2.4.0 改为读 build.gradle 的 kotlinVersion，WebDAV 检查的 jackson/okhttp 版本改取缓存最新，升版后不再因找不到 jar 直接报错。
+
 ## 2026-11-16
 
 - release `198e5d67`：1.3.4/2283正式包222912，105/105、Debug、干净Release/R8及关键Lint通过，原v2签名和16 KB对齐通过。
@@ -664,6 +685,107 @@
 - `6a31c9e1` feat: 新增全局自动切号功能（账号轮询，最小间隔2小时）
 
 ## 详细记录（自 docs/MyFix.md 迁移）
+
+### 2026-12-05
+
+用户反馈「后台不杀支付宝，回到前台有时卡死，大多在庄园」。按代码定位到的开销链（没有真机 ANR trace，是静态推断）：
+
+`SimplePageManager` hook 了 `Application.dispatchActivityResumed`，Activity 名含 `xriver`/`nebula`/`h5activity`
+就调 `PuzzleCaptchaSolver.armPassive`。蚂蚁庄园是 XRiver 小程序页，于是每次切回庄园都会 arm 一次，与有没有
+验证码无关。被动模式原先扫 8 轮、每秒一轮，每轮在**主线程**上：`findWebView` 递归整棵 decor 树（而且正序走完
+全树只为留下最后一个命中）→ 命中条件只有「是 WebView 且宽高 ≥400」，庄园页的 WebView 必然满足 →
+`Bitmap.createBitmap(ARGB_8888)` 按 WebView 尺寸分配（1080×2000 ≈ 8.6 MB）+ `PixelCopy` 全窗口回读 →
+工作线程对整张图逐像素找滑块。8 轮约 70 MB 位图吞吐，全压在恢复前台那一瞬。`shouldAutoPuzzleSlider()` 默认 true。
+
+按 AG 的建议改（它这版比「只扫弹窗」稳：页内嵌的拼图不在 Dialog 里，砍掉 DecorView 扫描会漏）：
+1. `PASSIVE_POLLS` 8→3，并用 `WeakHashMap<Activity, Long>` 做 30 秒同页面冷却，`armPassive` 多一个 page 参数，
+   `SimplePageManager` 把 Activity 传进去。保留 DecorView 扫描。
+2. `findWebView` 倒序遍历 + 命中即返回。**必须倒序**：后添加的子节点画在上层，验证码在最上面那层，
+   正序取第一个会命中底下那张页面（语义与原来「留最后一个命中」一致，代价从全树降到一条路径）。
+3. 主线程上的通知栏刷新（`MAIN_TICK`、`execHandler`、`execDelayedHandler`）统一经新的 `postNotification()`
+   投到控制线程：`sendText()` 要读 `Statistics`，而 `getData/save/load` 共用 `Statistics.class` 监视器，
+   `save()` 在持锁期间往外部存储写 statistics.json，主线程刷通知等于排在一次写盘后面。
+   `setNextExecTime` 的时刻在投递前算好，不用控制线程执行时的 now。
+
+新增 `checks/check_puzzle_passive_scan.py`：把生产代码的 `findWebView` 原文切出来配假视图树回放，断言命中最上层
+WebView、嵌套优先、命中即返回（数 `getChildAt` 次数：命中路径 ≤2 次，对照组同一棵树无 WebView 时 >5000 次），
+并静态断言轮数上限、冷却时长与弱引用、`armPassive` 的 Activity 传参、DecorView 扫描仍在、三处主线程不再直刷通知。
+反向验证过：把 `findWebView` 改回正序，这个检查会失败。
+
+仍未处理的同类开销（已向用户说明，等决定）：`Captcha1Handler` 链在同一个 resume 上最多 11 轮、每轮
+`postDelayed(500ms)` 且在 `Sesame-Captcha` 线程上**从非主线程读活的 View 树**（`getChildAt`/`getText`/
+`getLocationOnScreen`），与主线程布局并发本身不安全；`isInBackground` 默认答 false、`isAtFrontDesk` 默认答 true
+让庄园页的定时器与传输层在后台不被挂起，这两个 hook 每次调用都要 `callOriginal()`，真后台时还要走 12 帧
+`getStackTrace()`。另外 `AppConfig.shouldAutoPuzzleSlider()` 在老配置迁移时会在主线程走一次 `save()` 写盘。
+
+
+复查反馈又揪出一个实锤：`MiuixWebDavActivity` 恢复与整机拉取后发的是裸广播
+`Intent("com.eg.android.AlipayGphone.sesame.restart")`，而宿主的 `AlipayBroadcastReceiver` 只注册
+`ACTION_PAIR_REQUEST`/`ACTION_ALARM_EXECUTE`/`ACTION_CONTROL` 三条，restart/reloadConfig 等七条早已并入带令牌的
+`sesame.control`——那个广播没有接收器，是死代码，用户不手动重启支付宝就不会生效。改走 `HostBridge.send`：
+单范围恢复按 scope 发（app 发 `reloadConfig` 并本地 `AppConfig.load()`，其余发带 userId 的 `restart`）；
+整机拉取因为 `controlRateLimited("restart")` 有 10 秒窗口，循环连发只有第一条生效，所以只发一次不带 userId 的
+`restart`，含 app 时另发一次 `reloadConfig`（两个 op 各自计时）。页面提示相应从「请重启支付宝」改成
+「已通知其重载；若未配对或支付宝未运行，重启即生效」。写盘阶段失败时的补发也走同一条路径。
+
+又按「同类 bug」把全仓过了一遍（都是 WebDAV 删除后、恢复之前上游继续演进留下的坑）：
+
+- **阻断性**：`2a7aeab1`（2026-11-08）以「界面进程不发起任何请求」为由删掉了 `INTERNET` 与
+  `usesCleartextTraffic`。WebDAV 正是模块 App 进程里唯一发网络请求的功能，不加回来一个请求都发不出去。
+  已加回 `INTERNET`，并把 `usesCleartextTraffic="true"` 加回去让「允许 HTTP」开关真能用（真正的门是开关本身：
+  `WebDavBackup` 构造时不允许 HTTP 就拒绝非 HTTPS 地址，默认关闭）。这确实回退了那次收窄，是启用该功能的前提。
+- `WebDavBackup.isAccountId` 还是 `{1,80}`，而 `AccountFolderName.isValidUid` 早已放宽到 `{1,128}`：
+  长 uid 的账号目录会被 `localScopes` 静默跳过。已对齐，并在检查里按 `isValidUid` 的正则反查，防止再次漂移。
+
+扫过确认没问题的：全仓只有 `HostBridge` 还发广播（没有第二处死广播）；`ui/` 没有任何地方引用 `ApplicationHook`
+（`MiuixFriendStatsActivity` 只在注释里提了一次）；整包不会误收 `token_config.json`（顶层有数组）、
+`cityCode.json`（顶层是数组）、`config_v2.prev.json`（嵌套两层）、`rpc-failures.*.json`（在 log 目录，不在扫描范围）；
+`rpcRequest.json` 是用户自存的 RPC 示例，扁平字符串映射，随包走是合理的。
+
+静态审查反馈（`docs/检查问题AI反馈.md`）6 项全部复现确认并修掉，都是这次新代码自己的问题：
+
+1. `WebDavBackup.validate()` 的 app 范围只放过 `toastOffsetY` 一个数值字段，而 `AppConfig` 还有
+   `agreementVersion`(Integer)/`agreementAcceptedAt`(Long)——同意过协议的设备上 `upload`/`pushAll`/`restore`/`pullAll`
+   全部报「全局配置字段类型无效」。改成按形态判（null / 布尔 / 可转 long 的整数），以后新增数值字段不再卡死。
+   字段位置不动：按用户决定留在全局 `appConfig.json`。
+2. `ConfigBundle` 只收「顶层 string→string」，而 `UserIdMap` 写的 `friend.json` 值是 `UserEntity` 嵌套对象，
+   被 `collect()` 直接跳过——好友类 `SELECT*` 换设备后照样查不到名字，正是整包要解决的那个问题。
+   放宽到「值是字符串或一层扁平对象」，映射值改按 `JsonNode` 合并；`self.json`（本机登录身份）加进 `RUNTIME_NAMES` 排除。
+3. 整包导入跳过了旧版单文件才有的 `Map<String, ModelFields>` 反序列化校验。新增 `ConfigBundle.configOf()`
+   取出包里的 `config_v2.json`，设置页对整包和单文件走同一段校验。校验没放进 `ConfigBundle`：那要依赖
+   `JsonUtil`（带 `android.*`/`org.json`）与 `data` 层，独立进程与隔离回归都不该被拖进来。
+4. 导入写到一半失败时 `written` 仍是 false，`onFailure` 谎报「原配置未修改」。加 `touched` 标记：落盘已开始就不再
+   调用 `SettingsIo.restoreUnchanged`，提示改成「导入中断，配置可能已部分写入」。
+5. `pullAll` 边拉边覆盖，中途失败留下「一半账号被覆盖且没发重载广播」。改为两段：先全部 GET 并校验格式，再统一落盘；
+   写盘阶段失败时异常消息带上已覆盖的范围，界面不会漏提示。
+6. `ConfigBundle.write()` 一个条目都没有时产出 0 条目空 Zip 还提示成功，而 `read()` 会报「整包是空的」——
+   现在当场失败。WebDAV 页的 `accounts` 从无 key 的 `remember` 改为以 `message` 为 key，整机拉取新建的账号目录会出现在列表里。
+
+设置页单账号导出/导入的语义保持不动（按用户要求），只补上面的安全校验。单账号备份/恢复的界面入口也保留，
+用户确认当应急手段用，不精简。
+
+补充的两条边界：拉取的下载阶段原先只验 PK 魔数，内部 JSON 坏掉还是会在落盘循环里才炸——新增
+`ConfigBundle.validate()`（与 `read()` 共用同一段 `check()`，只校验不落盘），下载阶段逐个整包验完再写；
+写盘阶段万一仍失败，界面 `catch` 里对本机所有范围补发一次重载（重载幂等），已被覆盖的账号不用等重启支付宝。
+另按用户要求加「测试连接」按钮：`WebDavBackup.probe()` 只对目录发一次 PROPFIND 并报文件数，不读写任何配置。
+
+`touched` 标记的位置返工过一次：先是在整包写盘前统一置 true，结果单文件导入（一次原子替换，失败即原样）
+也被当成「可能已部分写入」，`check_settings_io.py` 的 `failReplace` 与 `ConfigPreload.fail` 两个场景都挂了。
+改为把写盘入口包成 lambda，每写成一个文件才置 true，并把跳过 `restoreUnchanged` 的条件写成 `!written && !touched`。
+
+遗留：`WebDavBackup.validate()` 对旧版单文件 `config_v2.json` 的恢复仍只做浅校验（`modelFieldsMap` 是对象即放行），
+深校验要依赖 `data` 层，这条是 733c40f0 之前就有的旧行为，没动。整机同步仍无冲突检测（两台设备同时推，后推覆盖先推）。
+整包上限 16 MiB 与 WebDAV 单文件上限 2 MiB 不一致，压缩后超 2 MiB 的整包走不了 WebDAV。
+全部验证只有隔离回归和 Debug 编译，没有真机、没有真 WebDAV 服务端。
+
+### 2026-12-04：WebDAV 恢复 + 配置整包 + 加饭卡上限
+
+- **WebDAV 恢复**：用户明确要求加回设置 TAB，解除 `docs/MyFix.md` 原第 6 条「整个功能排除」。代码从 `733c40f0^` 取回（`MiuixWebDavActivity.kt`、`util/WebDavBackup.java`、Manifest 注册、`MiuixMainActivity`「功能设置」入口），`checks/check_webdav_backup.py` 由负向检查改回正向，并把写死的 jackson 2.18.2/okhttp 4.12.0 改成取缓存最新版（原版本早已不在缓存里，脚本会直接 AssertionError）。
+- **整机同步只增不删**：用户多台设备各管不同账号（A/C 在一台、B 在另一台）。新增 `pushAll`/`pullAll` 走固定名 `Sesame-M-<scope>-sync-<suffix>`，推送只枚举本机真实存在的范围（`app`、根目录默认配置、`config/` 下每个有 `config_v2.json` 的账号目录），逐个 PUT 覆盖同名文件；全程不发 DELETE，也不碰云端多出来的账号。固定名 PUT 去掉 `If-None-Match: *`（否则第二次推送被服务端拒绝），带时间戳的历史备份仍保留该头防覆盖，检查脚本按文件名区分两种语义。账号目录只要存在就同步，不再要求里面已经有 `config_v2.json`（整包的 config 条目改为可选），完全空的目录跳过。
+- **配置整包**：起因是导入配置后小鸡乐园兑奖的加饭卡/篱笆卡勾选显示不出来——`SelectAndCountModelField` 按 skuId 存值，名字来自 `config/<uid>/gameCenterMallItem.json` 这类旁挂 idMap 文件，而导出/导入只搬 `config_v2.json`。新增 `util/ConfigBundle.java` 打 ZIP：`config_v2.json` + `account/<文件>`（账号目录）+ `shared/<文件>`（主目录）。收录判据是「顶层 string→string 的扁平 JSON」，正好覆盖全部 idMap/任务清单缓存，又天然排除嵌套的 `status.json`/`statistics.json`；另有显式拒收名单挡住虽然扁平但属设备/当日状态的 `runtimeInfo.json`、`AutoBlackList.json`、`accountIndex.json`、`friendWatch.json`、`appConfig.json`。导入时账号目录整份替换，共享映射按「磁盘已有键优先」合并（不让远端名字改写本机的），其它账号一个字节不动；条目名白名单 + 单条 2 MiB/整包 16 MiB/300 条上限，任一条目不合法即整包拒绝，不留半套配置。导出文件名改 `[账号]-config.zip`，导入仍认旧版单个 `config_v2.json`（按 ZIP 魔数分流），WebDAV 也继续认旧的 `-config_v2.json` 备份名。
+- **加饭卡上限 5**：`AntFarm.gameCenterBuyMallItem` 对单个 SKU 加每日上限，名字优先取本轮服务端 `skuName`、退回 `GameCenterMallItemMap`，含「加饭卡」则收敛到 5 次并打一条说明；名字完全查不到时不设限，避免误伤其它商品。配置滑块仍 1～100，只在业务侧收敛，字段说明补「加饭卡最多5次」。
+- **三项必查**：GMT+8——WebDAV 备份文件名时间戳沿用 `TimeZone.getTimeZone("GMT+8")`，`ConfigBundle` 不涉时间，AntFarm 改动不碰日期。JSON 创建——`ConfigBundle` 属配置文件读写层，与 `AtomicConfigFile`/`ConfigV2`/`WebDavBackup` 一致用 Jackson `ObjectMapper`，不是业务 `org.json` 路径，故不走 `MyUtils.newJSONObject`（例外同既有配置层）；AntFarm 没有新建 JSONObject。JSON 读取——AntFarm 新增读取只用 `optString` 并判空，`ConfigBundle` 用 Jackson `JsonNode` 逐项校验类型，缺失或类型不符即拒绝整包。
+- **遗留**：WebDAV 整机同步没有冲突检测（两台设备同时推送，后推的覆盖先推的）；真机 WebDAV 服务端兼容性（PROPFIND 返回格式、覆盖式 PUT 是否被拒）未实机验证。`AutoBlackList.json` 按「运行期账本」排除在整包外，若希望自动拉黑记录也跨设备同步需另行决定。
 
 ### 2026-09-21（再续）：合并 MIUIX-api102 至 3066428a
 

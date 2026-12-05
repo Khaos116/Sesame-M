@@ -16,15 +16,22 @@
 
 4. **独立 App 进程（`MiuixMainActivity`/`MiuixSettingsActivity` 等 `ui/` 包下的代码，以及它们能直接调用到的 `util/` 工具方法）绝对不能引用 `ApplicationHook`（或任何继承 `io.github.libxposed.api.XposedModule` 的类）**。背景：`XposedModule` 是 `compileOnly` 依赖，运行时类只有真被 LSPosed 注入进支付宝进程后宿主框架才提供；独立 App 自己的进程里这个类根本不存在，一碰就在类校验阶段抛 `NoClassDefFoundError`——这是 `Error` 不是 `Exception`，`catch(Exception e)` 包不住，直接崩溃闪退（见 CHANGELOG.md 2026-09-15 `PermissionUtil.checkBatteryPermissions()` 那次踩坑记录）。独立 App 需要的任何数据/状态，走 `AppConfig`（跨进程共享配置）、直接读账号目录下的文件，或者广播/`Handler`，不要图省事直接调 `ApplicationHook.getXxx()`。
 
-6. **WebDAV功能明确排除**：用户不需要整个WebDAV功能，包括已有手动备份/恢复。App不得保留设置入口、Activity注册或WebDAV客户端；后续合并、移植不得恢复。M原有本地配置备份/导入机制独立保留。
+6. **WebDAV 功能已按用户要求恢复并扩成整机同步**（2026-12-04 解除原先的「明确排除」）：设置 TAB「功能设置」下保留「WebDAV 备份恢复」入口、`MiuixWebDavActivity` 的 Manifest 注册和 `util/WebDavBackup.java` 客户端。上传/恢复的内容是**配置整包**（`config_v2.json` + 选项名称映射，见 `util/ConfigBundle.java`），不再是单个 JSON；旧的单文件备份仍要能列出与恢复。硬性约束：**任何方向的同步都只新增或覆盖同名文件，永远不发 DELETE，也不碰对方多出来的账号**——用户多台设备各管不同账号（A/C 在一台、B 在另一台），本地覆盖云端时 B 必须原封不动。推送要覆盖 `config/` 下的**每一个账号目录**，哪怕该目录还没有 `config_v2.json`（新账号首轮只有名称映射），否则这个账号在云端永远是空的；完全空的目录跳过。共享名称映射按「磁盘已有键优先」合并，不能用远端的名字改写本机的。覆盖本地前仍对每个 `config_v2.json` 留 `.prev.json` 快照，快照写失败必须中止恢复。覆盖本地是**先把所有范围下载并校验完再统一落盘**，不能边拉边覆盖；预校验要连整包内容一起验（`ConfigBundle.validate`），只看 PK 魔数不算。写盘阶段仍可能失败，此时异常消息带上已覆盖的范围，界面对本机所有范围补发一次重载。`appConfig.json` 的校验按形态（布尔 / 整数 / null）判，不列字段白名单——`agreementVersion`、`agreementAcceptedAt` 这类数值字段曾因白名单只放过 `toastOffsetY` 而让全部上传恢复报错。整包收录的形态是「顶层对象，值是字符串或一层扁平对象」：一层对象是为了带上好友表 `friend.json`（值是 `UserEntity`），否则换设备后好友类 `SELECT*` 还是查不到名字；`self.json` 属于本机登录身份，明确排除。整包里的 `config_v2.json` 要和旧版单文件导入走同一套字段反序列化校验（`ConfigBundle.configOf` 取出后在设置页校验），否则坏配置落盘后被 `ConfigV2.load()` 的重置兜底冲掉。导出时一个条目都没有就当场失败，不产出自己都导不回来的空 Zip。恢复/同步后通知宿主重载只能走 `HostBridge.send`（带令牌的 `sesame.control`）——裸广播 `...sesame.restart` 宿主已不注册，是死代码；`restart` 有 10 秒频控，整机拉取只发一次不带 userId 的 `restart`，含全局设置时另发一次 `reloadConfig`，不能按账号循环发。WebDAV 是模块 App 进程里唯一发网络请求的功能：清单必须有 `INTERNET`，「允许 HTTP」开关还要 `usesCleartextTraffic="true"` 才生效（2a7aeab1 曾以「界面进程不联网」为由删掉两者，`check_manifest_permissions.py` 现在守着）。账号目录名的正则必须与 `AccountFolderName.isValidUid` 一致，收窄会让长 uid 的账号静默不同步。密码只留在页面内存里，不写 SharedPreferences。回归看 `checks/check_webdav_backup.py`（正向检查）与 `checks/check_config_bundle.py`。
 
 7. **日志必须支持凭运行日志定位问题**：新增或修改任务时，记录未执行原因、操作阶段、接口/业务状态和结果回查；明确区分未进入RPC与进入RPC后结果未确认，不能只输出“失败”“跳过”或异常类型。用户要求的例外：本地已知不支持RPC而未发送请求的判断不写运行日志，实际服务器返回不支持仍记录。日志精简只针对运行日志：已确认当日完成的自动调度静默跳过，成功回执与最终结果不重复打印，同一原因批量跳过保留首条及汇总，失败和结果不明的阶段仍保留。错误日志保留原有请求参数、回执及异常堆栈输出，不依赖抓包开关；不得为运行日志精简额外解析、重序列化或按键名改写错误/抓包内容，`sign`等可能是业务对象，不能整块删除。运行日志不复制大段请求/响应；新增业务日志及异常消息应隐藏授权码、Token、签名等凭据。用户明确保留的既有RPC错误/抓包协议记录沿用原有`RpcLog.requestData/responseData`处理，作为上述凭据规则的既有协议排查例外，不扩大到新增业务日志。
 
 8. **用户确认的功能范围**：种花大作战、动物竞猜、天天赚现金、开门红理财节现金已移除源码和入口，后续合并不得自动恢复。保留红包、抵扣金和优惠券；余额宝体验金券、黄金票、农场摇钱树由用户明确要求保留，不能以现金功能清理为由删除。
-
 9. **特殊小鸡优先保留**：黄金鸡、农场小鸡、大表鸽等特殊NPC不可仅因满产或配置切换遣返。用户允许“该账号当天首次有效检查NPC状态且有效期不足1天”直接遣返并重新雇佣；按账号/GMT+8日期持久防重，写盘失败、时间缺失或续雇条件无法确认时保留。查询失败不消耗当天首次机会；大表鸽须在遣返前完成炼金续雇授权。好友雇佣小鸡（WORK）不在此范围。不得只遣返领奖而不继续重雇。
 
 10. **旧版保护地及步数同步的协议时区必须保留**：页面singlequery、同步前后运动步数回查和保护地六个RPC沿用经实机验证的宿主SDK计步时区（`AntSports.nativeStepTimezone()`），仅宿主时区缺失或无效时回退`Asia/Shanghai`。不得为“统一GMT+8”改成固定上海、设备默认时区或写死另一时区；非东八区宿主可能因此读到0步，无法兑换巡护。业务日期、定时窗口、跨天和日完成判断仍用GMT+8，两者不可混用。调整行走捐或其他运动接口时必须单独处理，不得连带改动已验证的巡护/同步协议合同。
+11. **宿主主线程上不许放重活**（2026-12-05，起因是「后台不杀支付宝、回前台在庄园卡死」）：
+   被动拼图扫描（`PuzzleCaptchaSolver.armPassive`，由 XRiver/Nebula/H5 页 resume 触发，庄园就是 XRiver 小程序页）
+   每轮都在主线程整树找 WebView + 全窗口 `PixelCopy` + 整张位图分析，所以轮数要留在 3 以内、同一页面 30 秒内不重复扫，
+   但**不能只扫弹窗**——页内嵌的拼图不在 Dialog 里。`findWebView` 必须倒序遍历并命中即返回：验证码在最上层，
+   正序会命中底下那张页面。通知栏刷新一律走 `ApplicationHook.postNotification()` 投到控制线程：
+   `NotificationUtil.sendText()` 要读 `Statistics`，而 `getData/save/load` 共用 `Statistics.class` 监视器，
+   `save()` 在持锁期间往外部存储写盘。回归看 `checks/check_puzzle_passive_scan.py`。
+
 
 ## 附录：GR2026 MyUtils.java 逐项说明（背景参考，非本次改动记录）
 
