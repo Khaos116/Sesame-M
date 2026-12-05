@@ -1,5 +1,9 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+// 不要加 Kotlin Lombok 编译器插件（IDE 会提示「Add Kotlin Lombok compiler plugin」）：
+// 它让 Kotlin 侧把 Lombok 的 @Getter 再合成一遍，和 ModelGroup/ModelField 这些手写的
+// getName() 撞成 overload resolution ambiguity，编译直接失败；IDE 自动写的 id 'kotlin.lombok' 也不存在。
+// Kotlin 现在读的是同模块 Java 源码里真实存在的方法，不需要这个插件。详见 docs/MyFix.md。
 
 android {
     def version = project.getProperties().get("version")
@@ -174,4 +178,8 @@ dependencies {
     implementation "top.yukonga.miuix.kmp:miuix-ui:0.9.4"
     implementation "top.yukonga.miuix.kmp:miuix-preference:0.9.4"
     implementation "androidx.compose.material:material-icons-extended:1.7.8"
+    // @Preview 注解本身要进正式包（被注解的代码留在 main 里），渲染用的 ui-tooling 只进 debug。
+    // 版本跟已解析到的 compose 运行时一致（1.12.0）。
+    implementation "androidx.compose.ui:ui-tooling-preview:1.12.0"
+    debugImplementation "androidx.compose.ui:ui-tooling:1.12.0"
 }

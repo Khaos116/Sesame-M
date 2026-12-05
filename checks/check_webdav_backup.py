@@ -316,11 +316,35 @@ public class WebDavCheck {
 
 ui = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/ui/miuix/MiuixWebDavActivity.kt").read_text(encoding="utf-8")
 assert "ApplicationHook" not in ui and "Xposed" not in ui
-assert 'putString("password"' not in ui and "PasswordVisualTransformation()" in ui
+# 密码按用户要求存本机私有 SharedPreferences（"webdav"），不能进业务配置文件或整包。
+assert 'putString("password", c.password)' in ui and 'getString("password", "")' in ui
+assert 'remove("password")' in ui, "必须留一个清除已保存密码的入口"
+# 纯展示体必须能脱离 Activity 预览：状态走参数，动作走 WebDavActions 的默认空实现
+assert "private fun WebDavBody(" in ui and "class WebDavActions(" in ui
+assert "@Preview(" in ui and "actions = WebDavActions())" in ui
+# 操作期间表单不许整段消失：结果卡片在表单上方，按钮只是禁用
+assert "if (busy) {" in ui and "enabled = !busy" in ui
+assert "if (!busy) {" not in ui, "表单不能再按 busy 整段换掉，否则操作完滚动位置回到顶部"
+assert ui.index("if (message.isNotEmpty())") < ui.index("label = \"已存在的 WebDAV 目录 URL\""), "结果要显示在表单上方"
+assert "PasswordVisualTransformation()" in ui
+assert 'getSharedPreferences("webdav"' in ui
+field = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/util/WebDavBackup.java").read_text(encoding="utf-8")
+assert "SharedPreferences" not in field, "客户端不碰 SharedPreferences，密码只由页面保存"
+bundle = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/util/ConfigBundle.java").read_text(encoding="utf-8")
+assert "webdav" not in bundle, "WebDAV 凭据不得进配置整包"
+# 结果既要弹一次 Toast，也要留在页面上（表单上方的卡片里），操作完不清掉
+assert "ToastUtil.show" in ui and "private fun finish(" in ui
+# 同步结果一个范围一行
+assert 'joinToString("' + chr(92) + 'n")' in ui
+# 两个整机同步按钮上下排列、各自通栏，不再左右并排
+for label in ('"本地配置覆盖到云端"', '"拉取云端配置覆盖本地"', '"测试连接"'):
+    index = ui.index("TextButton(text = " + label)
+    assert "fillMaxWidth()" in ui[index:index + 260], label
 assert "ConfirmDialog(" in ui and 'mutableStateOf<String?>(null)' in ui
 assert "不会删除或改写其它账号的配置" in ui
 assert '"本地配置覆盖到云端"' in ui and '"拉取云端配置覆盖本地"' in ui
-assert "activity.sync(url, username, password, allowHttp, push)" in ui
+assert "activity.sync(c.url, c.username, c.password, c.allowHttp, push)" in ui
+assert "actions.onSync(creds, push)" in ui
 assert "syncDirection = null" in ui
 with tempfile.TemporaryDirectory(prefix="sesame-webdav-") as directory:
     path = Path(directory)
