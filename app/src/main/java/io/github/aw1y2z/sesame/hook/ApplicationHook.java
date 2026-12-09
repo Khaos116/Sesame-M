@@ -2499,28 +2499,39 @@ public class ApplicationHook extends XposedModule {
     private static volatile boolean originalCallFailedLogged;
 
     /**
-     * 回答宿主的 {@code isInBackground()}：默认仍按原行为谎报 false（"不在后台"），
-     * 只有当宿主**真的**在后台、且询问方是风控/滑块链路时如实回答 true
+     * 回答宿主的 {@code isInBackground()}：主线程一律如实回答（避免宿主 UI / XRiver 容器 / 弹窗误判在前台），
+     * 后台线程默认仍按原行为谎报 false（"不在后台"），只有当宿主**真的**在后台、
+     * 且询问方是风控/安全/滑块链路时如实回答 true
      * ——否则宿主会在后台尝试展示滑块界面，界面出不来、验证流程一直等用户滑动，切回支付宝即卡死。
      */
     private static boolean answerInBackgroundQuestion(XC_MethodHook.MethodHookParam param) {
         Boolean reallyInBackground = originalBoolean(param, "isInBackground");
-        if (reallyInBackground != null && reallyInBackground && isRiskControlCaller()) {
-            noteHonestAnswerForRiskControl();
-            return true;
+        if (reallyInBackground != null) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return reallyInBackground;
+            }
+            if (reallyInBackground && isRiskControlCaller()) {
+                noteHonestAnswerForRiskControl();
+                return true;
+            }
         }
         return false;
     }
 
     /**
-     * 回答宿主的 {@code isAtFrontDesk()}：默认仍按原行为谎报 true（"在前台"），
-     * 只有当宿主**真的**不在前台、且询问方是风控/滑块链路时如实回答 false。
+     * 回答宿主的 {@code isAtFrontDesk()}：主线程一律如实回答，后台线程默认仍按原行为谎报 true（"在前台"），
+     * 只有当宿主**真的**不在前台、且询问方是风控/安全/滑块链路时如实回答 false。
      */
     private static boolean answerAtFrontDeskQuestion(XC_MethodHook.MethodHookParam param) {
         Boolean atFrontDesk = originalBoolean(param, "isAtFrontDesk");
-        if (atFrontDesk != null && !atFrontDesk && isRiskControlCaller()) {
-            noteHonestAnswerForRiskControl();
-            return false;
+        if (atFrontDesk != null) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return atFrontDesk;
+            }
+            if (!atFrontDesk && isRiskControlCaller()) {
+                noteHonestAnswerForRiskControl();
+                return false;
+            }
         }
         return true;
     }
@@ -2549,10 +2560,14 @@ public class ApplicationHook extends XposedModule {
      */
     private static boolean isRiskControlCaller() {
         StackTraceElement[] stack = Thread.currentThread().getStackTrace();
-        int limit = Math.min(stack.length, 12);
+        int limit = Math.min(stack.length, 24);
         for (int i = 3; i < limit; i++) {
             String className = stack[i].getClassName();
             if (className.startsWith("com.alipay.rdssecuritysdk")
+                    || className.startsWith("com.alipay.apmobilesecuritysdk")
+                    || className.startsWith("com.alipay.mobile.security")
+                    || className.startsWith("com.alipay.android.phone.security")
+                    || className.startsWith("com.alipay.edge")
                     || className.contains("captcha") || className.contains("Captcha")) {
                 return true;
             }

@@ -53,12 +53,12 @@ public final class PuzzleCaptchaSolver {
     /**
      * 被动扫描的轮数。每一轮都是「主线程整树找 WebView + 全窗口 PixelCopy 回读 + 整张位图逐像素分析」，
      * 小程序页（庄园就是 XRiver 小程序）的 WebView 必然满足尺寸条件，所以每次切回前台都要付这份钱。
-     * 8 轮 ≈ 8 张全屏 ARGB_8888 位图，恢复前台那一瞬间最卡，故降到 3 轮。
+     * 8 轮 ≈ 8 张全屏 ARGB_8888 位图，恢复前台那一瞬间最卡，故降到 2 轮。
      */
-    private static final int PASSIVE_POLLS = 3;
+    private static final int PASSIVE_POLLS = 2;
 
     /** 同一个页面切后台再回来的冷却：窗口期内不再重复连续扫描 */
-    private static final long PASSIVE_COOLDOWN_MS = 30_000L;
+    private static final long PASSIVE_COOLDOWN_MS = 60_000L;
 
     /** 上次被动扫描过的页面与时刻；仅主线程访问，页面销毁后随 WeakHashMap 自动清掉 */
     private static final Map<Object, Long> PASSIVE_LAST = new WeakHashMap<>();
