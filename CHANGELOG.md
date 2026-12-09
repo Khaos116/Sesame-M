@@ -8,7 +8,7 @@
 
 ## 2026-12-09
 
-- fix（未提交）：优化庄园等页面退后台久留后回前台卡死——`FgBgMonitorImpl.isInBackground` 与 `MiscUtils.isAtFrontDesk` 在主线程一律调用原方法如实回答，后台线程 `isRiskControlCaller` 栈深度放宽至 24 帧并补全安全/风控包前缀；`PuzzleCaptchaSolver` 被动扫描 `PASSIVE_POLLS` 降至 2 轮、`PASSIVE_COOLDOWN_MS` 增至 60 秒。三项必查：不涉及时区与 JSON 读写。通过 `check_puzzle_passive_scan`/`check_startup_threading`/`check_host_ui_io`/`check_standalone_no_xposed_class` 及 Debug 编译，未实机验证。
+- fix `118c97be`：优化庄园等页面退后台久留后回前台卡死——`FgBgMonitorImpl.isInBackground` 与 `MiscUtils.isAtFrontDesk` 在主线程一律调用原方法如实回答，后台线程 `isRiskControlCaller` 栈深度放宽至 24 帧并补全安全/风控包前缀；`PuzzleCaptchaSolver` 被动扫描 `PASSIVE_POLLS` 降至 2 轮、`PASSIVE_COOLDOWN_MS` 增至 60 秒。三项必查：不涉及时区与 JSON 读写。通过 `check_puzzle_passive_scan`/`check_startup_threading`/`check_host_ui_io`/`check_standalone_no_xposed_class` 及 Debug 编译，未实机验证。
 
 ## 2026-12-05
 
