@@ -8,6 +8,8 @@
 
 ## 2026-12-09
 
+- release `未提交`：重出 1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261209_201528.apk`（1.3.5/2311，构建源码 `f406067d`，干净工作区 clean + `--no-build-cache`），含庄园回前台卡死优化（主线程前后台状态如实回答、风控/安全栈识别放宽、被动拼图扫描收紧）；Release/R8 与 `lintVitalNormalRelease` 通过，SHA-256 `7bd47f2b892532813cefdd56dabb43198fdb3f09d7bb68ed377cbc0fbd91e355`。回归 109 个脚本全通过，未实机验证。
+
 - fix `118c97be`：优化庄园等页面退后台久留后回前台卡死——`FgBgMonitorImpl.isInBackground` 与 `MiscUtils.isAtFrontDesk` 在主线程一律调用原方法如实回答，后台线程 `isRiskControlCaller` 栈深度放宽至 24 帧并补全安全/风控包前缀；`PuzzleCaptchaSolver` 被动扫描 `PASSIVE_POLLS` 降至 2 轮、`PASSIVE_COOLDOWN_MS` 增至 60 秒。三项必查：不涉及时区与 JSON 读写。通过 `check_puzzle_passive_scan`/`check_startup_threading`/`check_host_ui_io`/`check_standalone_no_xposed_class` 及 Debug 编译，未实机验证。
 
 ## 2026-12-05
