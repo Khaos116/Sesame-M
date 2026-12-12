@@ -254,12 +254,35 @@ final class AntForestEnergy {
         return userHomeObject;
     }
 
+    /** 「这人已经不是好友」的当日标记前缀，按 userId 分别记 */
+    private static final String NOT_FRIEND_FLAG = "forest::notFriend::";
+
+    /** 好友主页返回 302/非好友时打当日标记，之后 {@link #collectFriendEnergy} 直接跳过 */
+    private void markNotFriend(String userId, JSONObject userHomeObject) {
+        if (userId == null || userHomeObject == null) {
+            return;
+        }
+        String code = userHomeObject.optString("resultCode");
+        String memo = userHomeObject.optString("memo");
+        if (!"302".equals(code) && !"NOT_FRIEND".equals(code) && !memo.contains("非好友")) {
+            return;
+        }
+        if (!Status.hasFlagToday(NOT_FRIEND_FLAG + userId)) {
+            Status.flagToday(NOT_FRIEND_FLAG + userId);
+            Log.forest("[" + UserIdMap.getMaskName(userId) + "]已不是好友，今日不再尝试收取");
+        }
+    }
+
     JSONObject queryFriendHome(String userId) {
         JSONObject userHomeObject = null;
         try {
             long start = System.currentTimeMillis();
             userHomeObject = MyUtils.newJSONObject(AntForestRpcCall.queryFriendHomePage(userId));
-            if (!MessageUtil.checkResultCode(TAG, userHomeObject)) return null;
+            if (!MessageUtil.checkResultCode(TAG, userHomeObject)) {
+                // 必须在这里打标记：失败响应到不了 collectUserEnergy（这里直接返回 null）
+                markNotFriend(userId, userHomeObject);
+                return null;
+            }
             long end = System.currentTimeMillis();
             long serverTime = userHomeObject.optLong("now");
             if (userHomeObject.opt("now") instanceof Number && serverTime > 0L) {
@@ -507,6 +530,10 @@ final class AntForestEnergy {
 
     JSONObject collectFriendEnergy(String userId, String getType) {
         if (AntForestV2.hasErrorWait) {
+            return null;
+        }
+        // 已删好友当日不再逐个请求：主页必然失败，白占限流配额，高峰期尤其拖慢整轮
+        if (Status.hasFlagToday(NOT_FRIEND_FLAG + userId)) {
             return null;
         }
         try {
@@ -1018,8 +1045,19 @@ final class AntForestEnergy {
                         Log.forest("[" + username + "]" + "能量已被收取,取消重试 错误:" + jo.optString("resultDesc"));
                         return;
                     }
-                    Log.forest("[" + username + "]" + jo.optString("resultDesc"));
+                    String resultDesc = jo.optString("resultDesc");
+                    Log.forest("[" + username + "]" + resultDesc);
                     if (tryCount < host.tryCountInt) {
+                        // 「手速太快 / 太频繁 / 稍后再试」是服务端限流：立刻重试只会再被拒，
+                        // 把 tryCount 白烧完就漏收了。先冷却再重试，高峰(7:00-7:30)限流更严、等更久。
+                        // 冷却必须放在重试分支里：次数已耗尽时不会再发请求，等待纯属空耗。
+                        if (resultDesc.contains("手速") || resultDesc.contains("太频繁") || resultDesc.contains("稍后再试")) {
+                            long coolDown = TimeUtil.isEnergyPeakTime()
+                                    ? 4500L + RandomUtil.nextInt(0, 3000)
+                                    : 2500L + RandomUtil.nextInt(0, 2000);
+                            Log.forest("[" + username + "]限流提示[" + resultDesc + "]#冷却" + coolDown + "毫秒后重试");
+                            TimeUtil.sleep(coolDown);
+                        }
                         collectEnergyEntity.setNeedRetry();
                         collectEnergy(collectEnergyEntity, username);
                     }

@@ -35,6 +35,32 @@ import java.util.concurrent.TimeUnit;
 /** Manual transfers of M's exported JSON; remote paths never become local paths. */
 public final class WebDavBackup {
     public static final int MAX_CONFIG_BYTES = 2 * 1024 * 1024;
+
+    /**
+     * {@code config_v2.json} 的字段反序列化校验。
+     * <p>「字段值类型能否还原成 ModelFields」要靠 {@code data} 层，util 不依赖它
+     * （独立进程与隔离回归都不该被拖进来），所以由 UI 注入；没注入时只做形态校验。
+     * 不做这道校验的后果：坏配置覆盖本地后 {@code ConfigV2.load()} 会走重置兜底，把原配置冲掉。
+     */
+    public interface ConfigCheck {
+        void check(String configJson) throws IOException;
+    }
+
+    private static volatile ConfigCheck configCheck;
+
+    public static void setConfigCheck(ConfigCheck check) {
+        configCheck = check;
+    }
+
+    private static void deepCheck(String configJson) throws IOException {
+        ConfigCheck check = configCheck;
+        if (check != null && configJson != null) check.check(configJson);
+    }
+
+    /** 该范围的传输上限：整包走 ConfigBundle 的 16 MiB，app 范围仍是单个 JSON 的 2 MiB */
+    private static int limitOf(String scope) {
+        return "app".equals(scope) ? MAX_CONFIG_BYTES : ConfigBundle.MAX_TOTAL_BYTES;
+    }
     private final HttpUrl directory;
     private final String authorization;
     private final OkHttpClient http = new OkHttpClient.Builder()
@@ -121,7 +147,7 @@ public final class WebDavBackup {
         SimpleDateFormat timestamp = new SimpleDateFormat("yyyyMMddHHmmssSSS", Locale.ROOT);
         timestamp.setTimeZone(TimeZone.getTimeZone("GMT+8"));
         String name = "Sesame-M-" + scope + "-" + timestamp.format(new Date()) + "-" + suffix(scope);
-        exchange("PUT", directory.newBuilder().addPathSegment(name).build(), bytes, MAX_CONFIG_BYTES);
+        exchange("PUT", directory.newBuilder().addPathSegment(name).build(), bytes, limitOf(scope));
         return name;
     }
 
@@ -175,7 +201,7 @@ public final class WebDavBackup {
             if (!hasContent(root, scope)) continue;
             byte[] bytes = pack(root, scope);
             exchange("PUT", directory.newBuilder().addPathSegment(syncName(scope)).build(),
-                    bytes, MAX_CONFIG_BYTES, true);
+                    bytes, limitOf(scope), true);
             done.add(scope);
         }
         if (done.isEmpty()) throw new IOException("本机没有可上传的配置");
@@ -200,22 +226,25 @@ public final class WebDavBackup {
         for (String scope : scopes) {
             checkCancelled();
             byte[] bytes = exchange("GET", directory.newBuilder().addPathSegment(syncName(scope)).build(),
-                    null, MAX_CONFIG_BYTES);
+                    null, limitOf(scope));
             if ("app".equals(scope)) validate(bytes, scope);
             else {
                 // 只看 PK 魔数不够：内部 JSON 坏掉要在落盘前就发现，否则前面的账号已经被覆盖
                 if (!ConfigBundle.isBundle(bytes)) throw new IOException("云端 " + scope + " 的同步文件格式无效");
                 ConfigBundle.validate(bytes);
+                // 字段值类型损坏也要在落盘前拦住，与设置页本地导入同一套校验
+                deepCheck(ConfigBundle.configOf(bytes));
             }
             payloads.put(scope, bytes);
         }
         List<String> done = new ArrayList<>();
         for (java.util.Map.Entry<String, byte[]> entry : payloads.entrySet()) {
             String scope = entry.getKey();
-            checkCancelled();
             File target = configFile(root, scope);
             File parent = target.getParentFile();
             try {
+                // 取消也要走下面的 catch：前面的范围已经落盘，提示里必须带上都有谁
+                checkCancelled();
                 if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
                     throw new IOException("无法创建账号目录 " + scope);
                 }
@@ -250,7 +279,9 @@ public final class WebDavBackup {
         ByteArrayOutputStream packed = new ByteArrayOutputStream();
         ConfigBundle.write(packed, root.getCanonicalFile(), accountDirectory(root, scope), configFile(root, scope));
         byte[] bytes = packed.toByteArray();
-        if (bytes.length > MAX_CONFIG_BYTES) throw new IOException("配置整包超过 2 MiB：" + scope);
+        if (bytes.length > ConfigBundle.MAX_TOTAL_BYTES) {
+            throw new IOException("配置整包超过 16 MiB：" + scope);
+        }
         return bytes;
     }
 
@@ -303,7 +334,9 @@ public final class WebDavBackup {
             if (!"multistatus".equals(doc.getDocumentElement().getLocalName())
                     || !"DAV:".equals(doc.getDocumentElement().getNamespaceURI())) throw new IOException("WebDAV 列表格式无效");
             NodeList responses = doc.getElementsByTagNameNS("DAV:", "response");
-            if (responses.getLength() > 1000) throw new IOException("WebDAV 文件过多");
+            // 同一目录长期用「上传备份」会累积带时间戳的增量文件，1000 太容易撞到，
+            // 撞到后 pullAll/probe/list 全都用不了；上限只为挡住异常大的响应。
+            if (responses.getLength() > 5000) throw new IOException("WebDAV 文件过多");
             for (int i = 0; i < responses.getLength(); i++) {
                 Element response = (Element) responses.item(i);
                 NodeList hrefs = response.getElementsByTagNameNS("DAV:", "href");
@@ -328,13 +361,17 @@ public final class WebDavBackup {
     public File restore(File root, String scope, String name) throws IOException {
         requireScope(scope);
         if (name == null || !matches(name, scope)) throw new IOException("备份文件与所选范围不符");
-        byte[] bytes = exchange("GET", directory.newBuilder().addPathSegment(name).build(), null, MAX_CONFIG_BYTES);
+        byte[] bytes = exchange("GET", directory.newBuilder().addPathSegment(name).build(), null,
+                name.endsWith(".zip") ? ConfigBundle.MAX_TOTAL_BYTES : MAX_CONFIG_BYTES);
         File target = configFile(root, scope);
         if (!name.endsWith(".zip")) {
             // 旧备份：单个 JSON，语义保持不变
-            return commit(target, validate(bytes, scope));
+            String text = validate(bytes, scope);
+            if (!"app".equals(scope)) deepCheck(text);
+            return commit(target, text);
         }
         if (!ConfigBundle.isBundle(bytes)) throw new IOException("备份整包格式无效");
+        deepCheck(ConfigBundle.configOf(bytes));
         return commitBundle(bytes, root, scope, target);
     }
 

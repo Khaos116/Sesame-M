@@ -14,6 +14,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.aw1y2z.sesame.data.AppConfig
+import io.github.aw1y2z.sesame.data.ConfigV2
 import io.github.aw1y2z.sesame.ui.HostBridge
 import io.github.aw1y2z.sesame.util.FileUtil
 import io.github.aw1y2z.sesame.util.ToastUtil
@@ -51,6 +52,9 @@ class MiuixWebDavActivity : MiuixBaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // WebDavBackup 在 util 层，拿不到 data.ModelFields：拉取/恢复前的字段反序列化校验由这里注入，
+        // 与设置页本地导入同一道。不注入就只有形态校验，坏配置会覆盖本地并触发 load() 的重置兜底。
+        WebDavBackup.setConfigCheck { json -> ConfigV2.requireFieldsDeserializable(json) }
         setAppContent { WebDavScreen(this) }
     }
 
@@ -339,7 +343,7 @@ private fun WebDavForm(
                 ConfirmDialog(
                     title = if (push) "本地配置覆盖到云端" else "拉取云端配置覆盖本地",
                     text = if (push) "将用本机现有账号的配置覆盖云端同名文件；云端有、本机没有的账号保持原样，不会被删除。"
-                    else "将用云端配置覆盖本机同名账号的配置，覆盖前保留本地 .prev.json。确认已停止支付宝任务？",
+                    else "将用云端配置覆盖本机同名账号的配置；云端若有全局 App 设置，本机的 appConfig.json（全局开关与协议同意记录）也会被一并覆盖。覆盖前保留本地 .prev.json。确认已停止支付宝任务？",
                     onConfirm = { syncDirection = null; actions.onSync(creds, push) },
                     onDismiss = { syncDirection = null })
             }

@@ -279,6 +279,30 @@ public class ConfigV2 {
         return success;
     }
     
+    /**
+     * 校验一份 {@code config_v2.json} 的字段值能否还原成 {@link ModelFields}。
+     * <p>只构造临时 Map，不碰已注册的模型。设置页本地导入与 WebDAV 拉取/恢复共用这一道：
+     * 坏配置落盘后 {@link #load} 会走重置兜底，把用户原来的配置冲掉。
+     */
+    public static void requireFieldsDeserializable(String configJson) throws java.io.IOException {
+        com.fasterxml.jackson.databind.JsonNode node;
+        try {
+            node = JsonUtil.copyMapper().readTree(configJson);
+        } catch (Exception e) {
+            throw new java.io.IOException("配置 JSON 无效");
+        }
+        if (node == null || !node.isObject() || !node.path("modelFieldsMap").isObject()) {
+            throw new java.io.IOException("不是 M 的 config_v2 配置");
+        }
+        try {
+            JsonUtil.copyMapper().readValue(node.path("modelFieldsMap").toString(),
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, ModelFields>>() {
+                    });
+        } catch (Exception e) {
+            throw new java.io.IOException("配置字段类型无效，可能是损坏的备份");
+        }
+    }
+
     public static synchronized ConfigV2 load(String userId) {
         lastLoadFailed = false;
         String userName = "";

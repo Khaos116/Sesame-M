@@ -216,11 +216,14 @@ public class UpstreamForestCheck {
             static String queryFriendHomePage(String uid){return response;}}
         static class AntForestTeam {static boolean isTeam(JSONObject home){return home.optJSONObject("teamHomeResult")!=null;}}
         boolean isRevivedSelfQuietTime(){return false;}
+        static int notFriend;
+        void markNotFriend(String userId,JSONObject home){notFriend++;}
         @@HOME@@
-        static void check(){Home home=new Home();offsets=0;
+        static void check(){Home home=new Home();offsets=0;notFriend=0;
             for(String invalid:List.of("bad","{}","{resultCode:'FAIL',now:1}")){
                 response=invalid;assert home.querySelfHome()==null&&home.queryFriendHome("friend")==null&&offsets==0;
             }
+            assert notFriend==3:"a failed friend home page never reaches collectUserEnergy: flag it here";
             response="{resultCode:'SUCCESS'}";assert home.querySelfHome()!=null&&home.queryFriendHome("friend")!=null&&offsets==0;
             response=new JSONObject().put("resultCode","SUCCESS").put("now",System.currentTimeMillis())
                 .put("teamHomeResult",new JSONObject().put("mainMember",new JSONObject().put("bubbles",new JSONArray())

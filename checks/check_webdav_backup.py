@@ -310,6 +310,21 @@ public class WebDavCheck {
             assert Files.readString(account.toPath()).equals(OLD);
             assert Files.readString(WebDavBackup.configFile(root, "4199").toPath()).equals(OLD);
             files.put(WebDavBackup.syncName("4199"), goodSync);
+            // 注入的字段反序列化校验：字段值类型坏掉的整包必须在落盘前被拦住（本地一个字节不动）
+            Files.write(account.toPath(), bytes(OLD));
+            byte[] good2088 = files.get(WebDavBackup.syncName("2088"));
+            files.put(WebDavBackup.syncName("2088"),
+                    bundle(new LinkedHashMap<>(Map.of("config_v2.json", "{\"modelFieldsMap\":{\"broken\":42}}"))));
+            WebDavBackup.setConfigCheck(json -> {
+                if (json.contains("\"broken\":42")) throw new IOException("配置字段类型无效");
+            });
+            rejected(() -> dav.pullAll(root));
+            assert Files.readString(account.toPath()).equals(OLD);
+            files.put(packedName, bundle(new LinkedHashMap<>(Map.of("config_v2.json", "{\"modelFieldsMap\":{\"broken\":42}}"))));
+            rejected(() -> dav.restore(root, "2088", packedName));
+            assert Files.readString(account.toPath()).equals(OLD);
+            WebDavBackup.setConfigCheck(null);
+            files.put(WebDavBackup.syncName("2088"), good2088);
             Files.write(account.toPath(), bytes(NEW));
             mode.set(""); WebDavBackup cancelled = new WebDavBackup(endpoint, "user", "secret", true);
             cancelled.cancel(); int count = requestCount.get(); rejected(() -> cancelled.upload(root, "2088")); assert requestCount.get() == count;
@@ -340,6 +355,30 @@ assert "PasswordVisualTransformation()" in ui
 assert 'getSharedPreferences("webdav"' in ui
 field = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/util/WebDavBackup.java").read_text(encoding="utf-8")
 assert "SharedPreferences" not in field, "客户端不碰 SharedPreferences，密码只由页面保存"
+# 整包的上限由 ConfigBundle 决定（16 MiB）：卡在单文件时期的 2 MiB 会让好友表大的账号整机上传中断
+assert "ConfigBundle.MAX_TOTAL_BYTES" in field and "超过 2 MiB：" not in field, \
+    "整包传输上限必须跟 ConfigBundle 一致，不能沿用单文件的 2 MiB"
+assert 'return "app".equals(scope) ? MAX_CONFIG_BYTES : ConfigBundle.MAX_TOTAL_BYTES;' in field, \
+    "app 范围仍是单个 JSON，上限不变"
+# 写盘循环里的取消也必须走 IOException 分支，提示里带上已覆盖的范围，否则界面漏发重载
+# [1] 是 pushAll，[2] 才是 pullAll 的写盘循环
+write_loop = field.split("List<String> done = new ArrayList<>();")[2].split("return done;")[0]
+assert write_loop.index("try {") < write_loop.index("checkCancelled()"), \
+    "取消检查要放进 try：前面的范围已经落盘，提示必须带「已覆盖本地」"
+assert "已覆盖本地：" in write_loop
+# 目录里文件多（长期用带时间戳的上传备份）不该把 pullAll/probe/list 全卡死
+assert "responses.getLength() > 5000" in field, "1000 太容易撞到，共享目录会直接不可用"
+# 字段反序列化校验由 UI 注入：util 层不依赖 data.ModelFields，但拉取/恢复必须调它
+assert "interface ConfigCheck" in field and field.count("deepCheck(") >= 4, \
+    "pullAll 与 restore 的整包/单文件路径都要过字段校验"
+assert "data.ModelFields" not in field and "import io.github.aw1y2z.sesame.data" not in field, \
+    "util 层不能依赖 data（独立进程与隔离回归都会被拖进来）"
+assert "WebDavBackup.setConfigCheck" in webdav_ui and "ConfigV2.requireFieldsDeserializable" in webdav_ui, \
+    "页面必须注入校验，否则 WebDAV 拉取只有形态校验"
+config_v2 = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/data/ConfigV2.java").read_text(encoding="utf-8")
+assert "public static void requireFieldsDeserializable(" in config_v2 and "ModelFields>>() {" in config_v2, \
+    "字段校验只构造临时 Map，不能动已注册的模型"
+assert "setModelFieldsMap" not in config_v2.split("requireFieldsDeserializable(")[1].split("\n    public static synchronized ConfigV2 load(")[0]
 bundle = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/util/ConfigBundle.java").read_text(encoding="utf-8")
 assert "webdav" not in bundle, "WebDAV 凭据不得进配置整包"
 # 结果既要弹一次 Toast，也要留在页面上（表单上方的卡片里），操作完不清掉
@@ -352,6 +391,7 @@ for label in ('"本地配置覆盖到云端"', '"拉取云端配置覆盖本地"
     assert "fillMaxWidth()" in ui[index:index + 260], label
 assert "ConfirmDialog(" in ui and 'mutableStateOf<String?>(null)' in ui
 assert "不会删除或改写其它账号的配置" in ui
+assert "appConfig.json" in ui, "拉取确认弹窗要说明云端 app 范围会覆盖本机全局设置与协议同意记录"
 assert '"本地配置覆盖到云端"' in ui and '"拉取云端配置覆盖本地"' in ui
 assert "activity.sync(c.url, c.username, c.password, c.allowHttp, push)" in ui
 assert "actions.onSync(creds, push)" in ui

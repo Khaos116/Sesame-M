@@ -161,6 +161,11 @@ public class goldenbeans extends ModelTask {
                 }
             }
 
+            // 三个开关全关但别的玩法开着时，浮动金豆与求签夺宝仍要跑一次（只查主页，开销很小）
+            if (!signEnabled && !popupEnabled && !taskEnabled) {
+                tasks.processDailyEntry(GoldenBeansEntry.FARM, interval);
+            }
+
             // 乐园奖励与金猫矿工只存在于农场入口
             boolean gameResolved = true;
             if (gameEnabled) {

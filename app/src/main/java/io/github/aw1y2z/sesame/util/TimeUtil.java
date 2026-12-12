@@ -202,12 +202,41 @@ public class TimeUtil {
         return getNow();
     }
 
+    /** 收能量高峰：每天 7:00-7:30，服务端限流最严（按 GMT+8 判断，不看设备时区） */
+    public static boolean isEnergyPeakTime() {
+        return isEnergyPeakTime(System.currentTimeMillis());
+    }
+
+    /** 同上，按指定时刻判断 */
+    public static boolean isEnergyPeakTime(long timeMillis) {
+        Calendar calendar = getNow();
+        calendar.setTimeInMillis(timeMillis);
+        return calendar.get(Calendar.HOUR_OF_DAY) == 7 && calendar.get(Calendar.MINUTE) < 30;
+    }
+
     public static void sleep(long millis) {
         try {
-            Thread.sleep(millis);
+            // 分段睡：长间隔期间也要能及时响应「停止 / 强制执行」，所以每 200ms 回头看一次代际，
+            // 而不是一觉睡到底——否则用户点强制执行，得等上一轮把整段间隔睡完才接得上。
+            long deadline = System.currentTimeMillis() + millis;
+            while (true) {
+                long left = deadline - System.currentTimeMillis();
+                if (left <= 0) {
+                    break;
+                }
+                Thread.sleep(Math.min(left, 200L));
+                if (RunGeneration.isStale()) {
+                    break;
+                }
+            }
         } catch (InterruptedException e) {
-            // 复位中断并正常返回：抛异常会被上层成片的 catch (Throwable) 吞掉，使停止语义失效
-            Thread.currentThread().interrupt();
+            // 先清掉中断位：执行线程来自线程池、会被复用，残留的标记会让下一轮第一次 sleep 立刻抛出，
+            // 此后每次 sleep 都成了空操作（表现为任务不按间隔跑、请求被打成一串）。
+            Thread.interrupted();
+            if (!RunGeneration.isStale()) {
+                // 没绑定代际的调用方（如 startAllTask 的派发线程）只靠中断位判断取消，给它补回去
+                Thread.currentThread().interrupt();
+            }
         }
         // 检查点：本代已作废即结束本轮
         if (RunGeneration.isStale()) {
