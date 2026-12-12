@@ -193,8 +193,23 @@ public final class PuzzleCaptchaSolver {
         MAIN.postDelayed(() -> poll(token), POLL_MS);
     }
 
+    /**
+     * 开关是否打开。
+     * <p>{@link AppConfig#shouldAutoPuzzleSlider()} 首次调用要做旧配置迁移：读整份 {@code config_v2.json}
+     * 并 Jackson 解析、再 {@code save()} 写盘，而且整个方法 {@code synchronized} 在 {@code AppConfig.class} 上
+     * ——后台线程正在 {@code load()}/{@code unload()} 里做外部存储 IO 时，主线程调这一下就得等。
+     * 所以主线程只读已迁移好的字段（普通字段读，不取锁），没迁移完就先按关闭处理、把迁移丢给工作线程，下次 arm 生效。
+     */
     private static boolean isEnabled() {
         try {
+            Boolean resolved = AppConfig.INSTANCE.getAutoPuzzleSlider();
+            if (resolved != null) {
+                return resolved;
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                WORKER.execute(AppConfig::shouldAutoPuzzleSlider);
+                return false;
+            }
             return AppConfig.shouldAutoPuzzleSlider();
         } catch (Throwable t) {
             // 配置还没加载好就按开启处理会误动手，宁可不动

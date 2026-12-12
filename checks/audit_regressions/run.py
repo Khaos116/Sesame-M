@@ -128,7 +128,7 @@ def main():
         boot = method("model/normal/base/BaseModel.java", "    public void boot(")
         assert boot.index("CaptchaHook.setupHook(classLoader)") < boot.index("CaptchaHook.updateHooks(")
         app_config = (SOURCE / "data/AppConfig.java").read_text(encoding="utf-8")
-        assert "private Boolean autoPuzzleSlider" in app_config
+        assert "private volatile Boolean autoPuzzleSlider" in app_config
         assert "private Boolean newPuzzleSlider = true;" in app_config
         base_model = (SOURCE / "model/normal/base/BaseModel.java").read_text(encoding="utf-8")
         assert 'new BooleanModelField("autoPuzzleSlider"' not in base_model

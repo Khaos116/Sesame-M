@@ -27,6 +27,8 @@ public final class CaptchaTriggerStats {
     private static final Map<String, Integer> COUNTS = new LinkedHashMap<>();
     /** 去重签名 → 上次记录时间：多个来源（接口/Activity/弹窗）交替出现时各自独立去重 */
     private static final Map<String, Long> LAST_AT = new LinkedHashMap<>();
+    /** 来源 → 上次**遍历视图树**的时间：与 LAST_AT 分开，因为那条签名含文字、要先遍历完才算得出来 */
+    private static final Map<String, Long> SCAN_AT = new LinkedHashMap<>();
 
     private CaptchaTriggerStats() {
     }
@@ -74,6 +76,13 @@ public final class CaptchaTriggerStats {
     /** 处理器在当前 Activity 里没找到“向右滑动验证”时调用：界面上有验证相关文字就记一条（可能是 H5 里的拼图验证）。 */
     static void scanActivity(Activity activity) {
         try {
+            String via = "Activity:" + activity.getClass().getSimpleName();
+            // 先按来源节流再遍历：收集整棵树的文字是这条链上最贵的一步（庄园这类小程序页树很大），
+            // 而处理链一次 resume 最多试 11 轮、每轮都会走到这里，结果 30 秒内又被 record 去重丢掉。
+            // 这只是观测记录，漏记一条不影响真正的验证处理（那条走 findSlideTextInDialog）。
+            if (scanThrottled(via)) {
+                return;
+            }
             View root = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
             if (root == null) {
                 return;
@@ -81,10 +90,24 @@ public final class CaptchaTriggerStats {
             StringBuilder texts = new StringBuilder();
             CaptchaHook.collectAllTextViewText(root, texts);
             if (VERIFY.matcher(texts).find()) {
-                record("Activity:" + activity.getClass().getSimpleName(), texts.toString());
+                record(via, texts.toString());
             }
         } catch (Throwable t) {
             Log.printStackTrace("CaptchaTriggerStats", t);
+        }
+    }
+
+    /** @return true 表示该来源在 {@link #DEDUP_MS} 内已经遍历过，本次跳过 */
+    private static boolean scanThrottled(String via) {
+        long now = System.currentTimeMillis();
+        synchronized (CaptchaTriggerStats.class) {
+            Long last = SCAN_AT.get(via);
+            if (last != null && now - last < DEDUP_MS) {
+                return true;
+            }
+            SCAN_AT.values().removeIf(at -> now - at >= DEDUP_MS);
+            SCAN_AT.put(via, now);
+            return false;
         }
     }
 

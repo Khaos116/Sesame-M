@@ -21,6 +21,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
+import android.os.SystemClock;
 
 import io.github.aw1y2z.sesame.util.compat.XC_MethodHook;
 
@@ -119,6 +120,15 @@ public class ApplicationHook extends XposedModule {
     private static final String modelVersion = BuildConfig.VERSION_NAME;
 
     private static final Map<Object, Object[]> rpcHookMap = new ConcurrentHashMap<>();
+
+    /**
+     * 宿主前台服务的代次：{@code Service.onCreate} 每次自增。
+     * <p>{@code onDestroy} 把拆卸转到后台线程后，和"新服务已经起来并自行初始化"之间出现了窗口；
+     * 代次变了就说明新服务接管了（它的 initHandler 内部会先 destroyHandler），
+     * 这次迟到的拆卸必须整段跳过，否则会把新服务刚初始化好的状态拆掉。
+     */
+    private static final java.util.concurrent.atomic.AtomicLong serviceEpoch =
+            new java.util.concurrent.atomic.AtomicLong();
 
     private static final Map<String, PendingIntent> wakenAtTimeAlarmMap = new ConcurrentHashMap<>();
 
@@ -464,6 +474,7 @@ public class ApplicationHook extends XposedModule {
                         if (!ClassUtil.CURRENT_USING_SERVICE.equals(appService.getClass().getCanonicalName())) {
                             return;// 非目标 Service，直接返回，保障只处理支付宝前台服务
                         }
+                        serviceEpoch.incrementAndGet();
 
                         // 2. 兜底赋值全局 context（对应 Kotlin appContext 的二次赋值）
                         context = appService.getApplicationContext(); // 获取应用全局上下文，更新全局变量
@@ -647,12 +658,37 @@ public class ApplicationHook extends XposedModule {
                             return;
                         }
                         Log.record("支付宝前台服务被销毁");
-                        NotificationUtil.updateStatusText("支付宝前台服务被销毁");
-                        destroyHandler(true);
-                        FriendWatch.unload();
-                        Statistics.unload();
-                        // 前台服务已销毁，紧接着要跑一轮，否则白等一个查询间隔
-                        restartSelf(true);
+                        // 拆卸转后台线程：destroyHandler 是 synchronized static，和同样取 ApplicationHook.class
+                        // 的 resolveHttpToken（读写私有目录令牌）共用监视器；里面的 Status/Statistics/ConfigV2/
+                        // UserIdMap.unload 又分别和各自类的 load()/save() 共用监视器，而那些要读写外部存储。
+                        // 后台任务正在落盘时，主线程在这里的等待就是一次外部存储 IO——支付宝切后台/回前台正好
+                        // 会销毁并重建这个常驻前台服务，表现就是回前台卡死。顺序不变：重建仍排在拆卸之后。
+                        long epoch = serviceEpoch.get();
+                        new Thread(() -> {
+                            try {
+                                // 整段拆卸与代次判断必须在同一个 ApplicationHook.class 临界区里：
+                                // 新服务的 initializeHandler 开头也要取这把锁（destroyHandler），
+                                // 否则「判完代次 → 被抢占 → 新服务初始化完 → 旧线程继续 unload」
+                                // 会把新服务刚加载好的 Status/ConfigV2/FriendWatch/Statistics 拆掉。
+                                synchronized (ApplicationHook.class) {
+                                    if (epoch != serviceEpoch.get()) {
+                                        // 新服务已接管并会自行初始化，这次拆卸整段作废
+                                        Log.record("跳过前台服务拆卸：新服务已接管");
+                                        return;
+                                    }
+                                    NotificationUtil.updateStatusText("支付宝前台服务被销毁");
+                                    destroyHandler(true);
+                                    FriendWatch.unload();
+                                    Statistics.unload();
+                                }
+                            } catch (Throwable t) {
+                                Log.err(TAG, "service onDestroy teardown err:", t);
+                                return;
+                            }
+                            if (epoch != serviceEpoch.get()) return;
+                            // 前台服务已销毁，紧接着要跑一轮，否则白等一个查询间隔
+                            restartSelf(true);
+                        }, "Sesame-ServiceDestroy").start();
                     }
                 });
             } catch (Throwable t) {
@@ -666,7 +702,7 @@ public class ApplicationHook extends XposedModule {
                 XHelpers.findAndHookMethod("com.alipay.mobile.common.fgbg.FgBgMonitorImpl", classLoader, "isInBackground", new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
-                        param.setResult(answerInBackgroundQuestion(param));
+                        param.setResult(answerInBackgroundQuestion(param, IN_BACKGROUND));
                     }
                 });
             } catch (Throwable t) {
@@ -676,7 +712,7 @@ public class ApplicationHook extends XposedModule {
                 XHelpers.findAndHookMethod("com.alipay.mobile.common.fgbg.FgBgMonitorImpl", classLoader, "isInBackground", boolean.class, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
-                        param.setResult(answerInBackgroundQuestion(param));
+                        param.setResult(answerInBackgroundQuestion(param, IN_BACKGROUND_WITH_ARG));
                     }
                 });
             } catch (Throwable t) {
@@ -686,7 +722,7 @@ public class ApplicationHook extends XposedModule {
                 XHelpers.findAndHookMethod("com.alipay.mobile.common.fgbg.FgBgMonitorImpl", classLoader, "isInBackgroundV2", new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
-                        param.setResult(answerInBackgroundQuestion(param));
+                        param.setResult(answerInBackgroundQuestion(param, IN_BACKGROUND_V2));
                     }
                 });
             } catch (Throwable t) {
@@ -2499,13 +2535,48 @@ public class ApplicationHook extends XposedModule {
     private static volatile boolean originalCallFailedLogged;
 
     /**
+     * 一个被询问方法的真实返回值缓存。
+     * <p>这几个方法是宿主的热路径：{@code MiscUtils.isAtFrontDesk} 在传输层，**每条 RPC 都问**，
+     * 而 hook 里每次都 {@code callOriginal()} 走一遍宿主实现（宿主那边通常要查 ActivityManager，是一次 binder）。
+     * 模块在后台刷 RPC 时等于持续向 system_server 发 binder，回前台那一瞬主线程自己问这一下就排在后面。
+     * <p>缓存 {@link #REAL_STATE_TTL_MS}：前后台状态在这个尺度上不会有意义地变化，而调用次数降了几个数量级。
+     * 字段各自 volatile、不加锁——两个线程同时刷新最多各调一次原方法，结果相同。
+     */
+    private static final class RealState {
+        volatile long at;
+        volatile Boolean value;
+    }
+
+    /** 真实前后台状态的缓存有效期 */
+    private static final long REAL_STATE_TTL_MS = 200L;
+    private static final RealState IN_BACKGROUND = new RealState();
+    private static final RealState IN_BACKGROUND_WITH_ARG = new RealState();
+    private static final RealState IN_BACKGROUND_V2 = new RealState();
+    private static final RealState AT_FRONT_DESK = new RealState();
+
+    /** 取真实返回值，{@link #REAL_STATE_TTL_MS} 内复用上次的结果，不再调原方法。 */
+    private static Boolean realBoolean(RealState state, XC_MethodHook.MethodHookParam param, String what) {
+        long now = SystemClock.uptimeMillis();
+        Boolean cached = state.value;
+        if (cached != null && now - state.at < REAL_STATE_TTL_MS) {
+            return cached;
+        }
+        Boolean fresh = originalBoolean(param, what);
+        if (fresh != null) {
+            state.value = fresh;
+            state.at = now;
+        }
+        return fresh;
+    }
+
+    /**
      * 回答宿主的 {@code isInBackground()}：主线程一律如实回答（避免宿主 UI / XRiver 容器 / 弹窗误判在前台），
      * 后台线程默认仍按原行为谎报 false（"不在后台"），只有当宿主**真的**在后台、
      * 且询问方是风控/安全/滑块链路时如实回答 true
      * ——否则宿主会在后台尝试展示滑块界面，界面出不来、验证流程一直等用户滑动，切回支付宝即卡死。
      */
-    private static boolean answerInBackgroundQuestion(XC_MethodHook.MethodHookParam param) {
-        Boolean reallyInBackground = originalBoolean(param, "isInBackground");
+    private static boolean answerInBackgroundQuestion(XC_MethodHook.MethodHookParam param, RealState state) {
+        Boolean reallyInBackground = realBoolean(state, param, "isInBackground");
         if (reallyInBackground != null) {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 return reallyInBackground;
@@ -2523,7 +2594,7 @@ public class ApplicationHook extends XposedModule {
      * 只有当宿主**真的**不在前台、且询问方是风控/安全/滑块链路时如实回答 false。
      */
     private static boolean answerAtFrontDeskQuestion(XC_MethodHook.MethodHookParam param) {
-        Boolean atFrontDesk = originalBoolean(param, "isAtFrontDesk");
+        Boolean atFrontDesk = realBoolean(AT_FRONT_DESK, param, "isAtFrontDesk");
         if (atFrontDesk != null) {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 return atFrontDesk;

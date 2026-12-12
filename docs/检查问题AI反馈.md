@@ -1,58 +1,75 @@
-# WebDAV 恢复与配置整包导入/导出全面审查反馈（复查版）
+# ANR 主线程优化代码审查反馈
 
-> 审查范围：`WebDavBackup.java`、`ConfigBundle.java`、`MiuixWebDavActivity.kt`、`MiuixSettingsActivity.kt`、`MiuixMainActivity.kt`、`ApplicationHook.java`、`AntFarm.java` 及相关实体/映射类（静态代码审查，未修改代码、未执行编译）。
+> 审查范围：工作区未提交的 ANR 主线程卡顿修复改动（涉及 `AppConfig.java`、`PuzzleCaptchaSolver.java`、`ApplicationHook.java`、`MiniProgramHook.java`、`H5RiskTrigger.java`、`CaptchaTriggerStats.java`、`checks/check_anr_main_thread.py`）。
 
----
+## 一、总体结论
 
-## 一、实锤 Bug（需修复）
+整体方向准确，6 处主线程开销治理均切中 ANR 瓶颈，且不涉及 GMT+8 时区及 JSON 创建/读取三项必查项，现有回归脚本与 Debug 编译均已通过。
 
-### 1. 【中高】WebDAV 恢复 / `pullAll` 后发送的重载广播已废弃，支付宝侧收不到
-
-- **位置**：
-  - `app/src/main/java/io/github/aw1y2z/sesame/ui/miuix/MiuixWebDavActivity.kt`（L63-L68、L96-L99）
-  - `app/src/main/java/io/github/aw1y2z/sesame/hook/ApplicationHook.java`（L1650-L1664、L2094-L2100）
-- **原因**：
-  1. `MiuixWebDavActivity` 仍在发送裸广播 `Intent("com.eg.android.AlipayGphone.sesame.restart")`，但宿主侧 `ApplicationHook` 已将控制命令合并到带令牌的受控通道 `ACTION_CONTROL`（通过 `HostBridge.send` 发送 `"restart"` / `"reloadConfig"`），不再注册旧 `...sesame.restart` 广播接收器，发送该广播属于死代码。
-  2. 同步或恢复包含 `"app"`（`appConfig.json`）时，仅在模块 App 进程调用了 `AppConfig.load()`，未通过 `HostBridge.send(context, "reloadConfig", null, null, false)` 通知支付宝侧重载 `AppConfig`。
-- **后果**：
-  从 WebDAV 拉取覆盖或单范围恢复后，若用户不手动杀掉重启支付宝，运行中的支付宝进程不会重载新配置。
-- **修复注意（频控限制）**：
-  `ApplicationHook.controlRateLimited()` 对 `"restart"` 设有 10 秒最小间隔，因此在 `pullAll` 覆盖多个账号时**不能在循环内连发多次 `"restart"`**（第 2 次起会被限流丢弃），只需在业务配置有更新时调用一次 `HostBridge.send(this, "restart", null, null, false)`；若包含 `"app"`，再调用一次 `HostBridge.send(this, "reloadConfig", null, null, false)`（两者独立计时，互不冲突）。
+但发现 **1 个并发竞态隐患**（建议修复）和 **2 个设计取舍内的边界情况**（供知悉或按需微调）。
 
 ---
 
-## 二、轻度边界与注意项（按需处理）
+## 二、需要修复的问题：`Service.onDestroy` 后台拆卸与新服务初始化存在竞态窗口
 
-### 2. 【轻度】`pullAll` 下载阶段只校验了 Zip 魔数，未预解包校验条目内容
-- **位置**：`app/src/main/java/io/github/aw1y2z/sesame/util/WebDavBackup.java`（L199-L200）
-- **原因与后果**：`pullAll()` 在下载循环中对非 `app` 范围只校验了 `ConfigBundle.isBundle(bytes)`（前 4 字节 `PK`），未预校验 Zip 内部 JSON 合法性。若云端某个账号的 `.zip` 内部损坏，会在后续统一落盘循环时才抛异常，导致排在前面的 `"app"` 或其他账号已被覆盖，且 `MiuixWebDavActivity.sync()` 进入 `catch` 分支不会触发重载通知。
-
-### 3. 【轻度】`MiuixWebDavActivity` 界面仍保留单账号选择入口
-- **位置**：`app/src/main/java/io/github/aw1y2z/sesame/ui/miuix/MiuixWebDavActivity.kt`（L189-L208）
-- **说明**：页面下方仍保留「选择备份 / 恢复范围」单账号操作区；若明确只做全账号整机同步，可按需精简该区域。
+- **位置**：`app/src/main/java/io/github/aw1y2z/sesame/hook/ApplicationHook.java`（`onDestroy` 后台线程 `Sesame-ServiceDestroy`，约 L666-L685）
+- **现状代码**：
+  ```java
+  if (epoch != serviceEpoch.get()) {
+      Log.record("跳过前台服务拆卸：新服务已接管");
+      return;
+  }
+  NotificationUtil.updateStatusText("支付宝前台服务被销毁");
+  destroyHandler(true);
+  FriendWatch.unload();
+  Statistics.unload();
+  ...
+  if (epoch != serviceEpoch.get()) return;
+  restartSelf(true);
+  ```
+- **问题原因**：
+  `epoch` 检查与 `destroyHandler(true)` / `FriendWatch.unload()` / `Statistics.unload()` 之间**没有原子互斥**，且 `runInit(...)`（L954）锁的是实例 `this`，而 `destroyHandler(...)`（L1178）锁的是类对象 `ApplicationHook.class`：
+  1. 若 `Sesame-ServiceDestroy` 刚通过第一次 `epoch` 检查、在进入 `destroyHandler(true)` 前被抢占，此时主线程触发新服务的 `Service.onCreate`（`serviceEpoch` 自增并启动 `Sesame-InitHandler` 跑完 `runInit`），随后 `Sesame-ServiceDestroy` 恢复执行 `destroyHandler(true)` 和 `unload()`，会把**新服务刚初始化好的全部状态拆掉**；且末尾第二次 `epoch` 检查又会拦住 `restartSelf(true)`，导致模块停摆。
+  2. 若 `Sesame-ServiceDestroy` 刚释放 `destroyHandler(true)` 的锁，新服务的 `initializeHandler` 拿到锁后继续加载 `FriendWatch`/`Statistics`，旧线程随后执行的 `FriendWatch.unload()` / `Statistics.unload()` 仍可能清空新服务刚加载的数据。
+- **修复建议**：
+  将 `epoch` 二次校验、`destroyHandler(true)`、`FriendWatch.unload()`、`Statistics.unload()` 放入同一个 `synchronized (ApplicationHook.class)` 同步块中，并在进锁后立即再判一次 `if (epoch != serviceEpoch.get()) return;`（`NotificationUtil.updateStatusText` 可放在进锁前或 `epoch` 校验通过后）。
+  - 若新服务已 `onCreate`，`serviceEpoch` 已自增，旧拆卸进锁后直接跳过；
+  - 若旧拆卸先拿锁，新服务的 `initializeHandler -> destroyHandler(force)` 会等它彻底 `unload` 完毕再开始初始化，彻底消除交叉窗口。
 
 ---
 
-## 三、全量配置与庄园「加饭卡 / 篱笆卡」还原能力确认
+## 三、边界情况与已知取舍（不影响主功能）
 
-1. **业务配置与全量名称映射**：
-   - `config_v2.json`（含 `modelFieldsMap` 内所有开关、数值、文本、`Select*` / `SelectAndCount*` 等配置）以及共享目录 31 个任务清单/映射、账号目录 9 个 `StringMapStore` 映射 + 好友表 `friend.json`（`UserIdMap`）均可正常进包与还原。
-   - 运行期状态（`status.json`、`statistics.json`、`runtimeInfo.json`、`friendWatch.json`、`AutoBlackList.json`、`accountIndex.json`、`self.json`、`token_config.json`）已正确排除；首页账号列表直接扫描 `config/` 目录，新设备 `pullAll` 后可直接显示新增账号。
-2. **庄园「小鸡乐园 | 兑奖（加饭卡、篱笆卡自动兑换）」**：
-   - 配置项 `gameCenterBuyMallItem`、`gameCenterBuyMallItemList` 位于 `config_v2.json`，名称映射位于 `sesame-M/config/<uid>/gameCenterMallItem.json`（默认配置在根目录）。
-   - **本地整包导入**：写入后立即执行 `Model.initAllModel()` + `ConfigPreload.prepare(uid)`（含 `GameCenterMallItemMap.load(userId)`），配置页无需跑任务即可直接显示加饭卡、篱笆卡名称与已勾选次数。
-   - **WebDAV 拉取覆盖**：会同步写回 `config_v2.json` 与 `gameCenterMallItem.json`；`AntFarm` 执行时按配置次数兑换，且加饭卡受 `BIG_EATER_DAILY_LIMIT = 5` 上限保护。
-   - **使用注意**：
-     1. 源设备上的该账号必须至少成功运行过一次「乐园集市」查询（`getAllSkuInfo()`），磁盘才会生成 `gameCenterMallItem.json`；否则原目录本就没有名称映射文件。
-     2. 在第 1 项旧广播问题修复前，通过 WebDAV 拉取覆盖后须**手动重启支付宝**才会让宿主进程按新配置执行兑换。
+### 1. `H5RiskTrigger.intentExtras` 的 4096 字符截断上限
+- **位置**：`app/src/main/java/io/github/aw1y2z/sesame/hook/H5RiskTrigger.java`（`intentExtras`，L136-L158）
+- **现象**：对拼接的 extras 字符串设置了 `MAX_EXTRA_LEN = 512` 和总长 `MAX_EXTRAS_LEN = 4096`。由于 `Bundle` 底层 `ArrayMap` 按 key 字母序遍历，若容器 Intent 前面存在多个较长的字符串参数（每条最多 512 字符）把 4096 额度占满，`break` 可能截断排在后面的 `url=...` 参数。
+- **影响**：概率较低，且即便 `startActivity` 漏掉，后续 `WebView.loadUrl` 钩子与 `PuzzleCaptchaSolver.armPassive` 仍会兜底捕获。
+- **可选优化**：在 `intentExtras` 遍历字符串字段时，优先或仅拼接包含 `http` / 命中 `isRiskUrl` 的值，可避免无关长参数占满 4096 配额。
+
+### 2. `MiniProgramHook` 的 `ClassLoader.loadClass` 60 秒超时撤下
+- **位置**：`app/src/main/java/io/github/aw1y2z/sesame/hook/MiniProgramHook.java`（`DEFERRED_TTL_MS` / `expireDeferredIfStale`，L103、L559-L589）
+- **现象**：开启「抓包记录」（默认关闭）后，若宿主进程启动 60 秒内未加载目标小程序网络类，监听会被自动撤下；60 秒后首次打开小程序会抓不到该次小程序网络包（重新开关抓包或重启可恢复）。
+- **结论**：属于合理且明确的取舍（抓包仅作诊断用途，避免长期挂载在 `ClassLoader.loadClass` 热路径拖慢宿主导致 ANR）。
 
 ---
 
-## 四、上一轮指出的 6 个问题复查状态（均已确认修复）
+## 四、其余已确认无问题的改动
 
-1. `WebDavBackup.validate("app")` 误杀 `agreementVersion` / `agreementAcceptedAt`：已放行整型数值，修复完成。
-2. `friend.json`（`UserIdMap`）非扁平字符串被跳过：已支持一层扁平标量对象（`UserEntity` 全部字段为标量）并排除 `self.json`，修复完成。
-3. 本地整包导入跳过 `ModelFields` 反序列化校验及失败提示不准确：已通过 `ConfigBundle.configOf()` 补齐校验并增加 `touched` 状态区分，修复完成。
-4. `pullAll` 边下载边写盘：已改为先全部下载存入 `payloads` 再统一落盘，修复完成。
-5. 空配置导出产出 0 条目空 Zip：已在 `ConfigBundle.write()` 拦截并报错，修复完成。
-6. `pullAll` 拉取新账号后页面列表不刷新：已将 `accounts` 改为 `remember(activity.message)`，修复完成。
+1. **前后台状态 200ms 缓存**（`ApplicationHook.java` `RealState` / `realBoolean`）：四个 hook 槽位相互独立，`originalBoolean` 返回 `null` 时不写缓存并走原兜底分支，主线程仍如实返回，无副作用。
+2. **拼图开关迁移离主线程**（`AppConfig.java` `autoPuzzleSlider` 加 `volatile`、`PuzzleCaptchaSolver.isEnabled()`）：主线程无锁直读已迁移字段，未迁移时交由 `WORKER` 异步迁移、当次返回 `false`，下次 `arm` 即生效。
+3. **`CaptchaTriggerStats.scanActivity()` 提前节流**：仅将原本 `record()` 的 30 秒去重提前到遍历视图树之前，不影响真正的验证码弹窗/滑块处理链路。
+
+---
+
+## 五、本次验证记录
+
+- 回归脚本全部通过：
+  - `python checks/check_anr_main_thread.py`
+  - `python checks/check_puzzle_passive_scan.py`
+  - `python checks/check_startup_threading.py`
+  - `python checks/check_host_ui_io.py`
+  - `python checks/audit_regressions/run.py`
+  - `python checks/check_standalone_no_xposed_class.py`
+- Debug 编译通过：
+  - `java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain :app:compileNormalDebugJavaWithJavac :app:compileNormalDebugKotlin --console=plain`（`BUILD SUCCESSFUL`）
+- 未进行真机实测。

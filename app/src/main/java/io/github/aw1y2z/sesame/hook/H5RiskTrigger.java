@@ -66,7 +66,7 @@ final class H5RiskTrigger {
                 protected void beforeHookedMethod(MethodHookParam param) {
                     Object first = param.args != null && param.args.length > 0 ? param.args[0] : null;
                     if (first instanceof Intent) {
-                        inspect("Activity." + method, intentToText((Intent) first));
+                        inspectIntent("Activity." + method, (Intent) first);
                     }
                 }
             };
@@ -78,8 +78,33 @@ final class H5RiskTrigger {
         }
     }
 
-    /** 拼 action/data/component/extras：H5 容器的 URL 绝大多数在 extras 里，只看 data 会漏。 */
-    static String intentToText(Intent intent) {
+    /**
+     * 这个 hook 挂在 {@code Activity.startActivity}/{@code startActivityForResult} 上，是宿主**主线程**的热路径。
+     * {@code intent.getExtras()} 会把整个 Bundle 强制反序列化、再 {@code toString()} 拼成长字符串，小程序容器的
+     * extras 很大，每次启动都付这份钱足以拖出卡顿。所以分两步：先看不需要解包的 action/data/component，
+     * 命中关键词就直接处理；没命中时只有「目标本来就是 H5/小程序容器」才去读 extras——验证页正是由这些容器承载的。
+     */
+    private static void inspectIntent(String source, Intent intent) {
+        try {
+            String head = intentHead(intent);
+            if (isRiskUrl(head)) {
+                inspect(source, head);
+                return;
+            }
+            if (!looksLikeWebContainer(head)) {
+                return;
+            }
+            String extras = intentExtras(intent);
+            if (!extras.isEmpty()) {
+                inspect(source, head + "extras=" + extras);
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /** action/data/component：都不需要解包 Bundle。 */
+    private static String intentHead(Intent intent) {
         StringBuilder builder = new StringBuilder();
         try {
             builder.append("action=").append(intent.getAction()).append(' ');
@@ -90,14 +115,58 @@ final class H5RiskTrigger {
             if (intent.getComponent() != null) {
                 builder.append("component=").append(intent.getComponent().flattenToShortString()).append(' ');
             }
-            if (intent.getExtras() != null) {
-                builder.append("extras=").append(intent.getExtras());
-            }
         } catch (Throwable ignored) {
-            // extras 解包失败时只用已拼好的部分
+            // 取不到的部分就不拼
         }
         return builder.toString();
     }
+
+    /** 目标是否 H5/小程序容器（与 SimplePageManager 的页面判断同一组关键字）。 */
+    private static boolean looksLikeWebContainer(String head) {
+        String lower = head.toLowerCase(Locale.ROOT);
+        return lower.contains("xriver") || lower.contains("nebula")
+                || lower.contains("h5activity") || lower.contains("h5container")
+                || lower.contains("webview") || lower.contains("thirdpartyweb");
+    }
+
+    /**
+     * 只取字符串类型的 extra 并逐个截断：URL 一定是字符串，而 {@code Bundle.toString()} 会把所有
+     * Parcelable 一起打出来，长度不可控。
+     */
+    private static String intentExtras(Intent intent) {
+        StringBuilder builder = new StringBuilder();
+        try {
+            android.os.Bundle extras = intent.getExtras();
+            if (extras == null) {
+                return "";
+            }
+            for (String key : extras.keySet()) {
+                Object value = extras.get(key);
+                if (!(value instanceof CharSequence)) {
+                    continue;
+                }
+                // 先截断再判断：Bundle 按 key 字母序遍历，容器 Intent 前面几个长参数就能把
+                // MAX_EXTRAS_LEN 占满，把真正要看的 url=... 挤到 break 之后。只留像地址的值。
+                // isRiskUrl 的指纹不全带 scheme（disposeApplication / captcha 可能在 alipays:// 里），
+                // 所以不能只认 http。截断后再判，toLowerCase 的开销也被限在 MAX_EXTRA_LEN 内。
+                String text = StringUtil.truncate(value.toString(), MAX_EXTRA_LEN);
+                if (!text.contains("http") && !isRiskUrl(text)) {
+                    continue;
+                }
+                builder.append(key).append('=').append(text).append(' ');
+                if (builder.length() >= MAX_EXTRAS_LEN) {
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+            // 解包失败（宿主自定义 Parcelable 不在本 ClassLoader 里）时只用已拼好的部分
+        }
+        return builder.toString();
+    }
+
+    /** 单个 extra 与整串 extras 的长度上限：够放下一条 URL，又不会把超长参数整份拼进来 */
+    private static final int MAX_EXTRA_LEN = 512;
+    private static final int MAX_EXTRAS_LEN = 4096;
 
     /** 命中风险/验证关键词才处理；同一页面 30 秒内只记一次（CaptchaTriggerStats 内去重）。 */
     private static void inspect(String source, String url) {

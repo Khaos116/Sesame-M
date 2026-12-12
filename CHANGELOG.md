@@ -6,6 +6,12 @@
 写作约定：每天一节，每次改动一条（`- 类型 commit：一句话`），单条约一行、尽量不超 150 字，只写改了什么加关键取舍；
 推理过程、日志证据、被否掉的方案不写入（要查时看 `git log` / 当次对话记录）。已写超的由整理人直接压缩，原文在 git 历史里可找回。
 
+## 2026-12-12
+
+- fix：收掉宿主主线程上五处可能导致 ANR 的开销——`FgBgMonitorImpl.isInBackground`/`isInBackgroundV2`/`MiscUtils.isAtFrontDesk` 的真实值按方法各自缓存 200ms（原先每次询问都 `callOriginal()`，宿主实现要查 ActivityManager，传输层每条 RPC 都问）；`PuzzleCaptchaSolver.isEnabled()` 主线程只读已迁移的 `autoPuzzleSlider` 字段（改 volatile），迁移时的 `config_v2.json` 解析 + 写盘交给工作线程；`MiniProgramHook` 的 `ClassLoader.loadClass` 监听加 60 秒超时撤下（原先两个定点类都命中才撤，只命中一个就永久挂在每次类加载上）；`H5RiskTrigger` 的 `startActivity` 钩子先看 action/data/component，只有目标是 H5/小程序容器才解包 extras，且只取字符串并截断；`CaptchaTriggerStats.scanActivity()` 先按来源节流再遍历整棵视图树。三项必查：不涉及时区与 JSON 创建/读取。新增 `checks/check_anr_main_thread.py`（含反向验证），回归 110 个脚本（108 个 check_* + account_lifecycle + audit_regressions）全通过 + Debug 编译，未实机验证。
+
+- fix：宿主前台服务销毁时的整套拆卸从主线程移到工作线程——`Service.onDestroy` 里的 `destroyHandler(true)`/`FriendWatch.unload()`/`Statistics.unload()`/`NotificationUtil.updateStatusText` 原先同步跑在主线程，而 `destroyHandler` 与 `resolveHttpToken`（读写私有目录令牌）共用 `ApplicationHook.class` 监视器、内部 `Status`/`Statistics`/`ConfigV2`/`UserIdMap.unload()` 又各自与自己的 `load()`/`save()` 共用监视器，后台任务落盘时主线程在此等一次外部存储 IO，而支付宝切后台/回前台正好会销毁重建该服务；新增 `serviceEpoch`（`Service.onCreate` 自增），迟到的拆卸发现代次已变就整段跳过，避免拆掉新服务刚初始化好的状态，重建仍排在拆卸之后；按 AG 审查反馈（`docs/检查问题AI反馈.md`）把代次判断与 `destroyHandler`/两个 `unload()` 收进同一个 `synchronized (ApplicationHook.class)` 临界区——`runInit` 锁的是实例、`destroyHandler` 锁的是类对象，不进同一临界区则「判完代次被抢占→新服务初始化完→旧线程继续 unload」仍会拆掉新状态。同时按反馈收紧 `H5RiskTrigger.intentExtras`：先按 `MAX_EXTRA_LEN` 截断，再只留含 `http` 或命中 `isRiskUrl` 的值（指纹 `disposeApplication`/`captcha` 可能在 `alipays://` 里，不能只认 `http`），避免容器 Intent 前面的长参数按 key 字母序占满 `MAX_EXTRAS_LEN` 把 `url=...` 挤出记录。三项必查：不涉及时区与 JSON 创建/读取。`check_anr_main_thread.py` 增第 6 条守卫及临界区、extras 过滤断言（含反向验证），回归 110 个脚本全通过 + Debug 编译，未实机验证。
+
 ## 2026-12-09
 
 - release `88703e76`：重出 1.3.5 正式包 `Sesame-M-Normal-arm64-v8a-1.3.5_20261209_201528.apk`（1.3.5/2311，构建源码 `f406067d`，干净工作区 clean + `--no-build-cache`），含庄园回前台卡死优化（主线程前后台状态如实回答、风控/安全栈识别放宽、被动拼图扫描收紧）；Release/R8 与 `lintVitalNormalRelease` 通过，SHA-256 `7bd47f2b892532813cefdd56dabb43198fdb3f09d7bb68ed377cbc0fbd91e355`。回归 109 个脚本全通过，未实机验证。

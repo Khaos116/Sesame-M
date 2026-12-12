@@ -134,13 +134,14 @@ python checks/check_upstream_nov16_forest.py
 python checks/check_upstream_nov16_farm.py
 python checks/check_upstream_nov16_tasks.py
 python checks/check_upstream_nov16_infra.py
+python checks/check_anr_main_thread.py
 java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain :app:compileNormalDebugJavaWithJavac :app:compileNormalDebugKotlin --console=plain
 ```
 
 改了哪块就重点看对应的检查（`check_farm_npc` 管普通NPC雇佣/领奖重雇及取消、`check_rob_expand_card` 管 N倍卡替换/续用及二次确认、`check_rpc_guard` 管退避暂停、`check_merge_config` 管字段合并迁移、
 `check_manifest_permissions` 管权限声明、`check_standalone_no_xposed_class` 管独立进程引用、`check_antfarm_auto_feed` 管自动喂鸡重查/排期/停止条件、
 `check_account_folder` 管账号名目录、`check_antfarm_tool_reward` 管庄园道具领取、`check_orchard_game_stay` 管农场游戏时长任务、`check_orchard_draw` 管抽抽乐新旧活动/游戏上报/批量抽奖、`check_forest_read` 管阅读授权/HTTP/停止条件、`check_config_search_state` 管配置搜索前后状态与字段写入、`check_puzzle_matcher`/`check_puzzle_directory`/`check_puzzle_samples` 管拼图匹配与截图；
-`check_startup_threading` 管启动预检、账号复核及延迟重载的线程和代次准入，`check_host_ui_io` 管好友标记后台消费、窗口弱引用清理、状态回包及广播线程，`check_settings_io` 管配置页后台准备/导入/保存和退出顺序，`check_ui_actions_io` 管协议保存和日志操作的后台执行及过期结果保护，`check_forest_game_safety` 管森林乐园取消、配额及打地鼠关闭入口，`check_forest_task_init_sign` 管森林任务清单初始化和签到的失败、取消与字段校验，`check_webdav_backup` 管 WebDAV 单范围备份/恢复、整机推拉（不删对方多出来的账号）、测试连接与拉取前的整包预校验，`check_config_bundle` 管配置整包导出/导入（名称映射随行、共享映射合并、非法整包整体拒绝），`check_farm_mall_limit` 管小鸡乐园兑奖的加饭卡每日 5 次上限，`check_farm_make_snack` 管饲料兑换面包（开关默认关、活动开放判断、份数向上取整、投喂/雇佣饲料预留、兑换结果双重确认），`check_puzzle_passive_scan` 管被动拼图扫描的主线程开销（轮数/同页面冷却/`findWebView` 倒序命中即返回）与通知栏刷新不在主线程；各脚本头几行注释写了精确范围），提交前全量跑一遍最稳。
+`check_startup_threading` 管启动预检、账号复核及延迟重载的线程和代次准入，`check_host_ui_io` 管好友标记后台消费、窗口弱引用清理、状态回包及广播线程，`check_settings_io` 管配置页后台准备/导入/保存和退出顺序，`check_ui_actions_io` 管协议保存和日志操作的后台执行及过期结果保护，`check_forest_game_safety` 管森林乐园取消、配额及打地鼠关闭入口，`check_forest_task_init_sign` 管森林任务清单初始化和签到的失败、取消与字段校验，`check_webdav_backup` 管 WebDAV 单范围备份/恢复、整机推拉（不删对方多出来的账号）、测试连接与拉取前的整包预校验，`check_config_bundle` 管配置整包导出/导入（名称映射随行、共享映射合并、非法整包整体拒绝），`check_farm_mall_limit` 管小鸡乐园兑奖的加饭卡每日 5 次上限，`check_farm_make_snack` 管饲料兑换面包（开关默认关、活动开放判断、份数向上取整、投喂/雇佣饲料预留、兑换结果双重确认），`check_anr_main_thread` 管宿主主线程上的阻塞/无界开销（前后台询问缓存、拼图开关迁移不在主线程、`ClassLoader.loadClass` 监听超时撤下、Intent extras 不无条件解包、视图树文字扫描先节流），`check_puzzle_passive_scan` 管被动拼图扫描的主线程开销（轮数/同页面冷却/`findWebView` 倒序命中即返回）与通知栏刷新不在主线程；各脚本头几行注释写了精确范围），提交前全量跑一遍最稳。
 
 涉及打包/签名相关改动（`build.gradle`、`proguard-rules.pro`、签名配置）额外跑一遍 `:app:assembleNormalRelease` 确认 R8 混淆和签名没问题。
 

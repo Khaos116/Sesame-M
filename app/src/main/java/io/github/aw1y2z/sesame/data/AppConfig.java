@@ -65,7 +65,8 @@ public class AppConfig {
     private Integer toastOffsetY = 0;
     private Boolean enableOnGoing = false;
     // null 只用于从旧版账号配置做一次迁移；迁移后写入 appConfig.json，后续不再随账号变化。
-    private Boolean autoPuzzleSlider;
+    /** volatile：主线程直接读它来跳过 {@link #shouldAutoPuzzleSlider()} 的迁移读写盘（见 PuzzleCaptchaSolver.isEnabled） */
+    private volatile Boolean autoPuzzleSlider;
     private Boolean newPuzzleSlider = true;
     // d1ad4438 由 closeCaptchaDialogVPN 更名而来：旧配置文件仍是老字段名，用别名接住，避免老用户设置被静默重置
     @JsonAlias("closeCaptchaDialogVPN")

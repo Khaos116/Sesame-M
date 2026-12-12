@@ -96,6 +96,16 @@ public final class MiniProgramHook {
     private static final Set<String> installedNetworkClasses = new HashSet<>();
 
     /**
+     * {@code ClassLoader.loadClass} 监听的存活上限。它挂在宿主**每一次类加载**上（绝大部分发生在主线程），
+     * 原先只有两个定点类都出现才撤；只出现一个、或小程序插件 dex 这次没被加载，它就永久挂着，
+     * 慢机器上足以把启动/切页拖成 ANR。到期一律撤下：抓包只是诊断功能，漏记优于拖死宿主。
+     */
+    private static final long DEFERRED_TTL_MS = 60_000L;
+    private static volatile long deferredInstalledAt;
+    private static final java.util.concurrent.atomic.AtomicBoolean deferredExpiring =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
      * 安装小程序抓包 hook。由 {@code ApplicationHook} 在宿主进程 attach 后调用。
      * 开关沿用日志页的「抓包记录」，未开启时直接返回。
      */
@@ -136,6 +146,8 @@ public final class MiniProgramHook {
         }
         deferredHookedClasses.clear();
         deferredNetworkHookInstalled = false;
+        deferredInstalledAt = 0;
+        deferredExpiring.set(false);
         pendingMiniRequests.clear();
         modelFieldsCache.clear();
     }
@@ -509,6 +521,9 @@ public final class MiniProgramHook {
             @Override
             protected void afterHookedMethod(MethodHookParam p) {
                 try {
+                    if (expireDeferredIfStale()) {
+                        return;
+                    }
                     Object result = p.getResult();
                     if (result instanceof Class) {
                         hookMiniNetworkClass((Class<?>) result);
@@ -528,7 +543,49 @@ public final class MiniProgramHook {
             }
         } catch (Throwable ignored) {
         }
-        if (installed) deferredNetworkHookInstalled = true;
+        if (installed) {
+            deferredNetworkHookInstalled = true;
+            deferredExpiring.set(false);
+            deferredInstalledAt = System.currentTimeMillis();
+        }
+    }
+
+    /**
+     * {@code ClassLoader.loadClass} 监听是否已超时；超时就撤掉并让本次回调直接返回。
+     * <p>不在回调里同步 unhook：那是在 hook 自己的派发过程中改它的链，换到后台线程做。
+     *
+     * @return true 表示已超时，调用方不要再做事
+     */
+    private static boolean expireDeferredIfStale() {
+        long installedAt = deferredInstalledAt;
+        if (installedAt == 0 || System.currentTimeMillis() - installedAt < DEFERRED_TTL_MS) {
+            return false;
+        }
+        if (deferredExpiring.compareAndSet(false, true)) {
+            try {
+                new Thread(MiniProgramHook::unhookDeferred, "Sesame-MiniHookExpire").start();
+            } catch (Throwable t) {
+                deferredExpiring.set(false);
+            }
+        }
+        return true;
+    }
+
+    /** 撤掉 {@code ClassLoader.loadClass} 监听；定点 hook（sUnhooks）不动，已装上的继续记录。 */
+    private static void unhookDeferred() {
+        synchronized (sUnhooks) {
+            deferredInstalledAt = 0;
+            for (XC_MethodHook.Unhook unhook : sDeferredUnhooks) {
+                try {
+                    unhook.unhook();
+                } catch (Throwable ignored) {
+                }
+            }
+            sDeferredUnhooks.clear();
+        }
+        if (miniDebugEnabled()) {
+            Log.debug("小程序抓包hook: ClassLoader.loadClass 监听已超时撤下（未凑齐定点 hook，避免拖慢宿主类加载）");
+        }
     }
 
     /** 两个网络类真正装钩成功后撤掉热路径监听；保留成功标记，避免配置重载时再装。 */
@@ -539,6 +596,7 @@ public final class MiniProgramHook {
             if (!installedNetworkClasses.contains(MINI_RESP_CLASS)
                     || !installedNetworkClasses.contains(ASYNC_REQUEST_HANDLER_CLASS)) return;
             deferredNetworkHookInstalled = true;
+            deferredInstalledAt = 0;
             for (XC_MethodHook.Unhook unhook : sDeferredUnhooks) {
                 try {
                     unhook.unhook();
