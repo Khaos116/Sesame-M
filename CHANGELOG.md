@@ -8,7 +8,7 @@
 
 ## 2026-12-15
 
-- fix：修支付宝回前台后画面正常（gif 照动）但触摸全失效——常驻通知的点击 intent 是 `alipays://platformapi/startapp?appId=`（appId 为空），路由不到页面，中转页 `SchemeLauncherActivity` 不会 finish；该页又被 `ApplicationHook` 强改成 `Theme_Translucent_NoTitleBar`，残留后透明盖在栈顶，底下 Activity 只 pause 不 stop 所以照常渲染，触摸却被空窗口吞掉。通知改走 `getLaunchIntentForPackage`（取不到退回 `ACTION_MAIN`+`CATEGORY_LAUNCHER`，不再用任何 scheme）；透明主题与新加的 2s 兜底 finish 都只认模块自己 5s 内发出的那次 scheme（`schemeTransitExpectAt`/`claimSchemeTransit()`，一次 scheme 只认一个页面），外部 App/授权/支付走同一个中转页时一概不碰，避免冷启动慢路由被误关；延迟任务只弱引用该页。新增 `checks/check_scheme_transit.py`，回归 110 个脚本 + account_lifecycle、audit_regressions 全通过 + Debug 编译，未实机验证。
+- fix `a2af824e`：修支付宝回前台后画面正常（gif 照动）但触摸全失效——常驻通知的点击 intent 是 `alipays://platformapi/startapp?appId=`（appId 为空），路由不到页面，中转页 `SchemeLauncherActivity` 不会 finish；该页又被 `ApplicationHook` 强改成 `Theme_Translucent_NoTitleBar`，残留后透明盖在栈顶，底下 Activity 只 pause 不 stop 所以照常渲染，触摸却被空窗口吞掉。通知改走 `getLaunchIntentForPackage`（取不到退回 `ACTION_MAIN`+`CATEGORY_LAUNCHER`，不再用任何 scheme）；透明主题与新加的 2s 兜底 finish 都只认模块自己 5s 内发出的那次 scheme（`schemeTransitExpectAt`/`claimSchemeTransit()`，一次 scheme 只认一个页面），外部 App/授权/支付走同一个中转页时一概不碰，避免冷启动慢路由被误关；延迟任务只弱引用该页。新增 `checks/check_scheme_transit.py`，回归 110 个脚本 + account_lifecycle、audit_regressions 全通过 + Debug 编译，未实机验证。
 
 ## 2026-12-12
 
