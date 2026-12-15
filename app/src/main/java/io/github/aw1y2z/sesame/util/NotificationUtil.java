@@ -4,7 +4,6 @@ import android.app.*;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.BitmapFactory;
-import android.net.Uri;
 import android.os.Build;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -83,8 +82,16 @@ public class NotificationUtil {
             titleText = "Sesame-M";
             contentText = "启动中";
             mNotifyManager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            Intent it = new Intent(Intent.ACTION_VIEW);
-            it.setData(Uri.parse("alipays://platformapi/startapp?appId="));
+            // 原来点通知走 alipays://platformapi/startapp?appId=（appId 为空），支付宝路由不到任何页面，
+            // 中转页 SchemeLauncherActivity 就不会 finish，透明地留在栈顶把触摸全吞掉：
+            // 画面和 gif 照常（底下的 Activity 只 pause 不 stop），手指却点不动。直接拉主界面，绕开中转页。
+            Intent it = context.getPackageManager().getLaunchIntentForPackage(ClassUtil.PACKAGE_NAME);
+            if (it == null) {
+                // 兜底也不要用 alipays:// scheme：不带 url 的容器 appId 一样会开空白页并留下中转页
+                it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setPackage(ClassUtil.PACKAGE_NAME);
+            }
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             PendingIntent pi = PendingIntent.getActivity(context, 0, it,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

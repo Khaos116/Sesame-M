@@ -115,6 +115,14 @@ public class ApplicationHook extends XposedModule {
     private static long profileOpenExpectAt;
     /** 跳转发起后多久内创建的容器页仍算好友页，需覆盖冷启动耗时。 */
     private static final long PROFILE_CONTAINER_EXPECT_WINDOW = 10_000L;
+    /** 中转页存活超过这个时长就当成路由失败的残留窗口关掉 */
+    private static final long SCHEME_TRANSIT_TIMEOUT_MS = 2_000L;
+    /** 模块自己发出 alipays:// 的时刻；只有紧随其后创建的中转页才归模块管 */
+    private static volatile long schemeTransitExpectAt = 0L;
+    /** 发出 scheme 后多久内创建的中转页算模块这次的 */
+    private static final long SCHEME_TRANSIT_CLAIM_WINDOW_MS = 5_000L;
+    /** 已认领的中转页；只在主线程读写 */
+    private static WeakReference<Activity> claimedSchemeTransit;
 
     @Getter
     private static final String modelVersion = BuildConfig.VERSION_NAME;
@@ -381,17 +389,49 @@ public class ApplicationHook extends XposedModule {
             } catch (Throwable t) {
                 Log.err(TAG, "hook login err:", t);
             }
-            // 只有兜底走 alipays:// 时才会创建这个中转页，设透明主题减轻闪烁。
+            // 模块兜底走 alipays:// 时会多出这个中转页，设透明主题减轻闪烁。
             // 不要靠改窗口尺寸/alpha 隐藏它：自由窗口下边界由系统按任务计算，压不住；
             // 残留的 alpha=0 窗口盖在主界面上就是黑屏。
+            // 但这个页是支付宝全局的 alipays:// 入口，外部 App/浏览器跳转、授权、支付都走它，
+            // 所以透明主题与下面的兜底只认模块自己刚发出去的那次（schemeTransitExpectAt），
+            // 别人发起的跳转一概不碰：冷启动时它路由得慢，误关会打断对方的流程。
             try {
                 XHelpers.findAndHookMethod("com.alipay.mobile.quinox.SchemeLauncherActivity", classLoader, "onCreate", android.os.Bundle.class, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         try {
-                            if (param.thisObject instanceof Activity) {
+                            if (param.thisObject instanceof Activity && claimSchemeTransit()) {
+                                // onCreate 前后两段靠这个引用对上同一个页面（这个 hook 框架没有 per-call extra）
+                                claimedSchemeTransit = new WeakReference<>((Activity) param.thisObject);
                                 ((Activity) param.thisObject).setTheme(android.R.style.Theme_Translucent_NoTitleBar);
                             }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        // 路由失败（比如 appId 不可用）时这个中转页不会自己 finish。透明之后它残留在栈顶
+                        // 不黑屏，但会把触摸全吞掉：界面照常显示、gif 照常动，手指却点不动。
+                        // 正常路由是毫秒级，超时还活着就认定它卡住，直接关掉。
+                        try {
+                            if (!(param.thisObject instanceof Activity)
+                                    || claimedSchemeTransit == null
+                                    || claimedSchemeTransit.get() != param.thisObject) {
+                                return;
+                            }
+                            claimedSchemeTransit = null;
+                            WeakReference<Activity> transitRef = new WeakReference<>((Activity) param.thisObject);
+                            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                try {
+                                    Activity transit = transitRef.get();
+                                    if (transit != null && !transit.isFinishing() && !transit.isDestroyed()) {
+                                        Log.record("关闭残留的支付宝中转页");
+                                        transit.finish();
+                                    }
+                                } catch (Throwable ignored) {
+                                }
+                            }, SCHEME_TRANSIT_TIMEOUT_MS);
                         } catch (Throwable ignored) {
                         }
                     }
@@ -2237,13 +2277,25 @@ public class ApplicationHook extends XposedModule {
         startProfileScheme(context, userId);
     }
 
+    /** 认领本次中转页：只有模块刚发过 scheme 才返回 true，且一次 scheme 只认一个页面 */
+    private static synchronized boolean claimSchemeTransit() {
+        long expect = schemeTransitExpectAt;
+        if (expect == 0L || System.currentTimeMillis() - expect > SCHEME_TRANSIT_CLAIM_WINDOW_MS) {
+            return false;
+        }
+        schemeTransitExpectAt = 0L;
+        return true;
+    }
+
     /** 走 scheme 跳好友主页，作为进程内启动失败时的退路 */
     private static boolean startProfileScheme(Context context, String userId) {
         try {
+            schemeTransitExpectAt = System.currentTimeMillis();
             context.startActivity(buildProfileSchemeIntent(userId));
             return true;
         } catch (Throwable th) {
             profileOpenExpectAt = 0;
+            schemeTransitExpectAt = 0L;
             Log.err(TAG, "openFriendProfile fallback err#userId=" + userId, th);
             Log.record("打开好友主页失败#userId=" + userId);
             return false;

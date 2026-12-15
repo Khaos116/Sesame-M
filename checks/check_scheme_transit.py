@@ -1,0 +1,59 @@
+"""Static guard: the alipays:// transit page (SchemeLauncherActivity) must never strand a
+transparent, touch-eating window on top of the host.
+
+Regression: the ongoing notification's content intent was
+`alipays://platformapi/startapp?appId=` (empty appId). Alipay could not route it, so the transit
+page never finished; because the module also forces it translucent, it sat on top of the real UI
+-- the page below stayed visible (only paused, not stopped) and kept animating, while every touch
+went to the empty window. Two guards here: the notification must not launch the host via a scheme
+at all, and the translucent theme plus the finish() fallback must only apply to the transit page
+the module itself started (that page is global: external apps, auth and payment flows use it too,
+and killing a slow cold-start route would break them).
+"""
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+
+ROOT = Path(__file__).resolve().parent.parent
+HOOK = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/hook/ApplicationHook.java").read_text(encoding="utf-8")
+NOTIFY = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/util/NotificationUtil.java").read_text(encoding="utf-8")
+
+# 1. The notification brings the host up through its launcher intent, never through a scheme.
+start = NOTIFY.index("public static void start(Context context)")
+end = NOTIFY.index("\n    }\n", start)
+body = NOTIFY[start:end]
+code = "\n".join(line for line in body.splitlines() if not line.strip().startswith("//"))
+assert "getLaunchIntentForPackage" in body, \
+    "the ongoing notification must launch the host with getLaunchIntentForPackage, not a scheme"
+assert "alipays://" not in code, \
+    "no alipays:// in the notification intent: an unroutable scheme strands the transit page on top"
+assert "FLAG_ACTIVITY_NEW_TASK" in body, "notification intent needs FLAG_ACTIVITY_NEW_TASK"
+
+# 2. Theme override and the finish() fallback are gated on the module's own scheme launch.
+hook_start = HOOK.index('"com.alipay.mobile.quinox.SchemeLauncherActivity", classLoader, "onCreate"')
+hook_end = HOOK.index('Log.err(TAG, "hook SchemeLauncherActivity err:", t);', hook_start)
+hook = HOOK[hook_start:hook_end]
+theme = hook.index("setTheme(android.R.style.Theme_Translucent_NoTitleBar)")
+assert "claimSchemeTransit()" in hook[:theme], \
+    "only make the transit page translucent when the module itself started it"
+finish = hook.index("transit.finish()")
+assert "claimedSchemeTransit.get() != param.thisObject" in hook[:finish], \
+    "only finish() the transit page the module claimed; other callers' routing may be slow"
+assert "postDelayed" in hook[:finish] and "SCHEME_TRANSIT_TIMEOUT_MS" in hook, "the fallback finish() must be delayed, not immediate"
+assert "WeakReference<Activity> transitRef" in hook, \
+    "hold the transit page weakly: the delayed fallback must not keep a destroyed Activity alive"
+
+claim_start = HOOK.index("private static synchronized boolean claimSchemeTransit()")
+claim = HOOK[claim_start:HOOK.index("\n    }\n", claim_start)]
+assert "SCHEME_TRANSIT_CLAIM_WINDOW_MS" in claim, "a claim must expire; a stale one would hit someone else's page"
+assert "schemeTransitExpectAt = 0L" in claim, "one scheme launch claims at most one transit page"
+
+scheme_start = HOOK.index("private static boolean startProfileScheme(")
+scheme = HOOK[scheme_start:HOOK.index("\n    }\n", scheme_start)]
+assert scheme.index("schemeTransitExpectAt = System.currentTimeMillis()") < scheme.index("startActivity("), \
+    "mark the expected transit page before starting the activity, or the hook runs first and misses it"
+assert "schemeTransitExpectAt = 0L" in scheme, \
+    "clear the mark when startActivity fails, or a later unrelated transit page gets claimed"
+
+print("PASS alipays:// transit page: launcher-intent notification, module-scoped theme and finish fallback")

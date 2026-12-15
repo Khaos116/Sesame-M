@@ -6,6 +6,10 @@
 写作约定：每天一节，每次改动一条（`- 类型 commit：一句话`），单条约一行、尽量不超 150 字，只写改了什么加关键取舍；
 推理过程、日志证据、被否掉的方案不写入（要查时看 `git log` / 当次对话记录）。已写超的由整理人直接压缩，原文在 git 历史里可找回。
 
+## 2026-12-15
+
+- fix：修支付宝回前台后画面正常（gif 照动）但触摸全失效——常驻通知的点击 intent 是 `alipays://platformapi/startapp?appId=`（appId 为空），路由不到页面，中转页 `SchemeLauncherActivity` 不会 finish；该页又被 `ApplicationHook` 强改成 `Theme_Translucent_NoTitleBar`，残留后透明盖在栈顶，底下 Activity 只 pause 不 stop 所以照常渲染，触摸却被空窗口吞掉。通知改走 `getLaunchIntentForPackage`（取不到退回 `ACTION_MAIN`+`CATEGORY_LAUNCHER`，不再用任何 scheme）；透明主题与新加的 2s 兜底 finish 都只认模块自己 5s 内发出的那次 scheme（`schemeTransitExpectAt`/`claimSchemeTransit()`，一次 scheme 只认一个页面），外部 App/授权/支付走同一个中转页时一概不碰，避免冷启动慢路由被误关；延迟任务只弱引用该页。新增 `checks/check_scheme_transit.py`，回归 110 个脚本 + account_lifecycle、audit_regressions 全通过 + Debug 编译，未实机验证。
+
 ## 2026-12-12
 
 - docs：发版 1.3.6（`1.3.6 / 2318`，源码 `56ae4f6e`，仅 arm64-v8a，SHA-256 `b474b5ab…6380`），干净 clean + 关构建缓存产出，111 个回归脚本 + Debug 编译 + Release/R8 + `lintVitalNormalRelease` 通过，包内版本/ABI/v2 签名（`CN=xqe`，与 1.3.5 同密钥）/16 KB 对齐/`INTERNET`/`usesCleartextTraffic`/`MiuixWebDavActivity` 已核对，R8 映射本机留存；`docs/版本更新说明.md` 新增 v1.3.6 段落。未实机验证。
