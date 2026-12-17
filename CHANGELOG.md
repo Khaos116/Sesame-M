@@ -8,7 +8,7 @@
 
 ## 2026-12-17
 
-- feat：新增宿主主线程看门狗（`hook/MainThreadWatchdog.java`），后台守护线程每 30 秒往主线程 post 一个 ping，5 秒未回即把主线程状态与前 40 帧调用栈、顶层 Activity/窗口焦点/未关闭的验证弹窗一起写进 error 日志（同一段卡顿 5 分钟内只记一次，恢复后记一条阻塞时长）。起因是用户反馈「切后台过夜、回前台后画面与 gif 正常但触摸和返回键全失效，只能杀进程」，当天 C176 日志显示模块线程健康、验证弹窗都已自动关闭、整夜无触摸注入——模块日志看不到宿主窗口与主线程，缺的就是这份现场。`CaptchaHook` 同时弱引用记录出现过的验证弹窗以支持该快照。诊断用，不改宿主行为。新增 `checks/check_main_thread_watchdog.py`，回归 111 个脚本 + account_lifecycle/audit_regressions 全通过 + Debug 编译。
+- feat：新增宿主主线程看门狗（`hook/MainThreadWatchdog.java`），后台守护线程每 30 秒往主线程 post 一个 ping，5 秒未回即把主线程状态与前 40 帧调用栈、顶层 Activity/窗口焦点/未关闭的验证弹窗一起写进 error 日志（同一段卡顿 5 分钟内只记一次，恢复后记一条阻塞时长）。起因是用户反馈「切后台过夜、回前台后画面与 gif 正常但触摸和返回键全失效，只能杀进程」，当天 C176 日志显示模块线程健康、验证弹窗都已自动关闭、整夜无触摸注入——模块日志看不到宿主窗口与主线程，缺的就是这份现场。弹窗快照读 `SimplePageManager.getDialogs()`（它钩了 `android.app.Dialog` 构造函数、覆盖全进程 Dialog，加入时去重、每次读清掉已回收引用），不另在 `CaptchaHook` 里维护第二份名单——那份只有报告时才清理、会随进程只增不减，且只看得见验证弹窗；PopupWindow 与纯 View 浮层仍不在快照内。诊断用，不改宿主行为。新增 `checks/check_main_thread_watchdog.py`，回归 111 个脚本 + account_lifecycle/audit_regressions 全通过 + Debug 编译。
 
 ## 2026-12-16
 

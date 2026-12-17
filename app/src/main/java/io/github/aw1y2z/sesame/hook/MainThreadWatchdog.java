@@ -17,6 +17,9 @@ import io.github.aw1y2z.sesame.util.Log;
  * 宿主主线程的看门狗：后台线程定期给主线程发一个 ping，超时没回就把**主线程调用栈**和当时的界面状态
  * 写进日志。
  *
+ * <p>弹窗快照只覆盖 {@code android.app.Dialog}（SimplePageManager 钩了它的构造函数）：PopupWindow、
+ * 纯 View 浮层和别的进程的窗口都不在内，那类情况仍然只能靠 {@code adb shell dumpsys window}。
+ *
  * <p>为什么要有它：用户反馈「切后台过夜、早上回前台，画面和 gif 都正常，但触摸和返回键都没反应，
  * 只能杀进程」。模块自己的日志只看得见模块的线程，宿主主线程是死是活、窗口焦点在谁身上，全都看不到，
  * 只能靠 adb。这个探针把那一刻的现场留在 error 日志里：有栈 = 主线程被卡住（栈里就是卡住的地方）；
@@ -35,6 +38,8 @@ final class MainThreadWatchdog {
     private static final long REPORT_COOLDOWN_MS = 5 * 60_000L;
     /** 栈太长没意义，只留最上面这些帧 */
     private static final int STACK_FRAMES = 40;
+    /** 弹窗类名最多列这么多个，其余只计数 */
+    private static final int DIALOG_NAMES_LIMIT = 5;
 
     private static Thread worker;
     private static long lastReportAt;
@@ -128,14 +133,27 @@ final class MainThreadWatchdog {
             state.append("#界面状态获取失败：").append(t);
         }
         try {
-            List<WeakReference<Dialog>> shown = CaptchaHook.showingDialogs();
-            state.append("#未关闭的验证弹窗=").append(shown.size());
-            for (WeakReference<Dialog> ref : shown) {
+            // SimplePageManager 钩了 android.app.Dialog 的构造函数，这份名单覆盖进程里所有 Dialog
+            // （它自己去重、每次读都清掉已回收的引用），不只验证弹窗。PopupWindow 和纯 View 浮层不在内。
+            int showing = 0;
+            StringBuilder names = new StringBuilder();
+            for (WeakReference<Dialog> ref : SimplePageManager.getDialogs()) {
                 Dialog dialog = ref.get();
-                if (dialog != null) {
-                    state.append('[').append(dialog.getClass().getName()).append(']');
+                boolean alive;
+                try {
+                    alive = dialog != null && dialog.isShowing();
+                } catch (Throwable ignored) {
+                    continue;
+                }
+                if (!alive) {
+                    continue;
+                }
+                showing++;
+                if (showing <= DIALOG_NAMES_LIMIT) {
+                    names.append('[').append(dialog.getClass().getName()).append(']');
                 }
             }
+            state.append("#正在显示的弹窗=").append(showing).append(names);
         } catch (Throwable t) {
             state.append("#弹窗状态获取失败：").append(t);
         }

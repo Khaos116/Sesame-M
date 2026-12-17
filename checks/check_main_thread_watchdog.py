@@ -45,7 +45,7 @@ assert "Log.error(" in report, "the stack belongs in the error log, where the us
 assert "catch (Throwable t)" in report, "failing to read the stack must still leave the report"
 
 ui = DOG[DOG.index("/** 顶层 Activity"):]
-for needle in ("isAppForeground()", "getTopActivity()", "hasWindowFocus()", "showingDialogs()"):
+for needle in ("isAppForeground()", "getTopActivity()", "hasWindowFocus()", "SimplePageManager.getDialogs()"):
     assert needle in ui, f"the UI snapshot must report {needle}: it is what separates a blocked main thread from a dead window"
 assert ui.count("catch (Throwable") >= 2, "every part of the snapshot must survive the others failing"
 
@@ -54,10 +54,13 @@ hook_start = HOOK.index("MainThreadWatchdog.start();")
 assert "catch (Throwable t)" in HOOK[hook_start:hook_start + 400], \
     "a watchdog that fails to start must not stop module initialization"
 
-assert "WeakReference<Dialog>" in CAPTCHA and "showingDialogs()" in CAPTCHA, \
-    "CaptchaHook must track shown dialogs weakly so the snapshot can list the ones still showing"
-shown = CAPTCHA[CAPTCHA.index("static List<WeakReference<Dialog>> showingDialogs()"):]
-assert "dialog.isShowing()" in shown[:900], "report only dialogs that are still showing"
-assert "seenDialogs.remove(ref)" in shown[:900], "drop collected and closed dialogs, or the list grows forever"
+# The snapshot reads SimplePageManager's dialog list (it hooks android.app.Dialog's constructors,
+# dedupes on add and drops collected refs on every read) instead of CaptchaHook keeping a second
+# list: a private list would only ever be pruned while reporting, so it would grow for the life of
+# the process, and it would see captcha dialogs only.
+assert "seenDialogs" not in CAPTCHA, \
+    "do not keep a second dialog list in CaptchaHook: it is pruned only when reporting, and misses non-captcha dialogs"
+assert "dialog.isShowing()" in ui, "report only dialogs that are still showing"
+assert "DIALOG_NAMES_LIMIT" in ui, "cap how many dialog class names one report prints"
 
 print("PASS main-thread watchdog: daemon probe, bounded wait, throttled stack dump, UI snapshot")
