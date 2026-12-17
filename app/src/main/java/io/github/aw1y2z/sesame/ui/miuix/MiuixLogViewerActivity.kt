@@ -85,7 +85,10 @@ enum class LogType(val displayName: String) {
     CAPTCHA("验证记录"),
     DEBUG("抓包记录"),
     ERROR("查看异常日志"),
-    RUNTIME("查看运行日志");
+    RUNTIME("查看运行日志"),
+
+    /** 卡死诊断：看门狗现场 + 模块主动拉前台的记录。没有开关，一直记 */
+    FREEZE("卡死记录");
 
     /** 每次访问都重新取当日文件,避免跨天后路径过期 */
     val file: File
@@ -98,6 +101,7 @@ enum class LogType(val displayName: String) {
             DEBUG -> FileUtil.getDebugLogFile()
             ERROR -> FileUtil.getErrorLogFile()
             RUNTIME -> FileUtil.getRuntimeLogFile()
+            FREEZE -> FileUtil.getFreezeLogFile()
         }
 
     companion object {
@@ -423,7 +427,7 @@ fun LogScreen(activity: MiuixLogViewerActivity, logType: LogType) {
                 }) else null,
                 onExport = { exportCurrentLog(summary = false) },
                 onClear = { clearCurrentLog() },
-                onShare = if (logType == LogType.RUNTIME || logType == LogType.DEBUG) {
+                onShare = if (logType == LogType.RUNTIME || logType == LogType.DEBUG || logType == LogType.FREEZE) {
                     {
                         if (!sharing) {
                             sharing = true

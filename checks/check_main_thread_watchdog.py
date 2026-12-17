@@ -85,4 +85,14 @@ verify = HOOK[HOOK.index("public static void showVerification()"):]
 verify = verify[:verify.index("private static Intent foregroundIntent(")]
 assert "Log.freeze(" in verify, "record the foreground launch in the freeze log, next to the watchdog's snapshot"
 
+# The freeze file is only useful if the user can hand it over, so it is reachable in the app:
+# its own row (no switch -- a missed freeze cannot be recovered) and the viewer's share action.
+VIEWER = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/ui/miuix/MiuixLogViewerActivity.kt").read_text(encoding="utf-8")
+MAIN = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/ui/miuix/MiuixMainActivity.kt").read_text(encoding="utf-8")
+assert "FREEZE -> FileUtil.getFreezeLogFile()" in VIEWER, "the viewer must resolve the freeze log's file"
+assert "logType == LogType.FREEZE" in VIEWER, "the freeze log must be shareable: handing it over is the point"
+assert "LogType.FREEZE" in MAIN, "the main page needs a row that opens the freeze log"
+assert "enableFreeze" not in MAIN and "clearLog = if (!it) \"freeze\"" not in MAIN, \
+    "the freeze log must have no switch and must not be cleared by one"
+
 print("PASS main-thread watchdog: daemon probe, bounded wait, throttled stack dump, UI snapshot, dedicated freeze log")

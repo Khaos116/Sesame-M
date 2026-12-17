@@ -816,6 +816,12 @@ fun LogsTab(activity: MiuixMainActivity, currentAccount: String) {
             runtime = it
             activity.saveAppConfig({ AppConfig.INSTANCE.enableViewRuntimeLog = it }, clearLog = if (!it) "runtime" else null)
         }
+        // 没有开关:卡死现场一旦漏记就再也补不回来,不给关掉的余地(见 Log.freeze)
+        ArrowPreference(
+            title = "卡死记录",
+            summary = "主线程无响应现场与拉前台记录,反馈卡死发这个",
+            onClick = { openLog(activity, LogType.FREEZE) }
+        )
     }
     Spacer(Modifier.height(16.dp))
 }
