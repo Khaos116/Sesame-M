@@ -6,6 +6,10 @@
 写作约定：每天一节，每次改动一条（`- 类型 commit：一句话`），单条约一行、尽量不超 150 字，只写改了什么加关键取舍；
 推理过程、日志证据、被否掉的方案不写入（要查时看 `git log` / 当次对话记录）。已写超的由整理人直接压缩，原文在 git 历史里可找回。
 
+## 2026-12-17
+
+- feat：新增宿主主线程看门狗（`hook/MainThreadWatchdog.java`），后台守护线程每 30 秒往主线程 post 一个 ping，5 秒未回即把主线程状态与前 40 帧调用栈、顶层 Activity/窗口焦点/未关闭的验证弹窗一起写进 error 日志（同一段卡顿 5 分钟内只记一次，恢复后记一条阻塞时长）。起因是用户反馈「切后台过夜、回前台后画面与 gif 正常但触摸和返回键全失效，只能杀进程」，当天 C176 日志显示模块线程健康、验证弹窗都已自动关闭、整夜无触摸注入——模块日志看不到宿主窗口与主线程，缺的就是这份现场。`CaptchaHook` 同时弱引用记录出现过的验证弹窗以支持该快照。诊断用，不改宿主行为。新增 `checks/check_main_thread_watchdog.py`，回归 111 个脚本 + account_lifecycle/audit_regressions 全通过 + Debug 编译。
+
 ## 2026-12-16
 
 - docs：发版 1.3.7（`1.3.7 / 2322`，源码 `bf78320a`，仅 arm64-v8a，SHA-256 `16af588d…c101`），干净 clean + `--no-build-cache` 产出，110 个回归脚本 + account_lifecycle/audit_regressions + Debug 编译 + Release/R8 + `lintVitalNormalRelease` 通过；包内版本/ABI/v2 签名（`CN=xqe`，证书 SHA-256 与 1.3.6 一致）/16 KB 对齐/`INTERNET`/`usesCleartextTraffic`/`MiuixWebDavActivity` 已核对，R8 映射本机留存。`docs/版本更新说明.md` 新增 v1.3.7 段落。未实机验证。

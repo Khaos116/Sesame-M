@@ -10,7 +10,11 @@ import io.github.aw1y2z.sesame.util.compat.XC_MethodHook;
 import io.github.aw1y2z.sesame.util.XHelpers;
 import io.github.aw1y2z.sesame.util.Log;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * 支付宝滑块验证码Hook工具类（UI层拦截）
@@ -71,6 +75,31 @@ public class CaptchaHook {
     private static boolean armHookInstalled;
 
     /**
+     * 出现过的验证弹窗，弱引用。用来回答「现在还有没有没关掉的验证窗口」——后台弹出、又没被自动关掉的
+     * 验证弹窗是 modal 的，会把宿主的触摸和返回键一起吞掉，{@link MainThreadWatchdog} 记现场时要带上它。
+     */
+    private static final List<WeakReference<Dialog>> seenDialogs = new CopyOnWriteArrayList<>();
+
+    /** @return 仍在显示的验证弹窗（顺带清掉已回收和已关闭的） */
+    static List<WeakReference<Dialog>> showingDialogs() {
+        List<WeakReference<Dialog>> showing = new ArrayList<>();
+        for (WeakReference<Dialog> ref : seenDialogs) {
+            Dialog dialog = ref.get();
+            boolean alive = false;
+            try {
+                alive = dialog != null && dialog.isShowing();
+            } catch (Throwable ignored) {
+            }
+            if (alive) {
+                showing.add(ref);
+            } else {
+                seenDialogs.remove(ref);
+            }
+        }
+        return showing;
+    }
+
+    /**
      * 常开的 CaptchaDialog.show() 钩子（不受“关闭代理/VPN 弹窗”开关控制）：弹出真验证窗口时记一条验证记录，
      * 并让 {@link PuzzleCaptchaSolver} 开始监视窗口。VPN/代理提示也是同一个 Dialog 类，含 VPN/代理字样的跳过。
      */
@@ -99,6 +128,9 @@ public class CaptchaHook {
                     }
                     if (text.contains("VPN") || text.contains("代理")) {
                         return;
+                    }
+                    if (dialog != null) {
+                        seenDialogs.add(new WeakReference<>(dialog));
                     }
                     CaptchaTriggerStats.recordDialogText(dialogObject.getClass().getSimpleName(), text);
                     PuzzleCaptchaSolver.arm("CaptchaDialog.show()", dialog);

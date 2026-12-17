@@ -537,6 +537,12 @@ public class ApplicationHook extends XposedModule {
                         } catch (Exception e) {
                             Log.printStackTrace(e);
                         }
+                        // 宿主主线程的看门狗：卡住时把主线程栈和界面状态留在日志里，否则只能靠 adb 现场抓
+                        try {
+                            MainThreadWatchdog.start();
+                        } catch (Throwable t) {
+                            Log.err(TAG, "主线程看门狗启动失败:", t);
+                        }
                         service = appService;
                         mainHandler = new Handler(Looper.getMainLooper());
                         mainTask = BaseTask.newInstance("MAIN_TASK", new Runnable() {
