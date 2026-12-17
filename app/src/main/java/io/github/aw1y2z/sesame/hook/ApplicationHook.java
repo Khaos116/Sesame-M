@@ -1999,7 +1999,15 @@ public class ApplicationHook extends XposedModule {
 
     private static volatile long lastVerificationLaunch;
 
-    /** 风控要求验证（1009 等）：把支付宝拉到前台让验证界面弹出，由自动滑块处理；10 分钟内只拉一次。 */
+    /**
+     * 风控要求验证（1009 等）：把支付宝拉到前台让验证界面弹出，由自动滑块处理；10 分钟内只拉一次。
+     *
+     * <p>这里只能用桌面图标那条启动 intent（{@code ACTION_MAIN}+{@code CATEGORY_LAUNCHER}），它会把
+     * 已有任务整个提到前台。原先手搓 {@code ACTION_VIEW} 直接点名 {@code AlipayLogin}（闪屏页）且不带
+     * data：闪屏页路由不到目标就压在栈顶不 finish，它又吞返回键，于是触摸和返回同时失效、底下的页面
+     * 照常渲染（只 pause 不 stop，gif 继续动），只能杀进程——和通知栏那条空 appId 的 scheme 是同一类
+     * 问题（见 {@code NotificationUtil.start}）。
+     */
     public static void showVerification() {
         if (mainHandler == null || AccountSwitchController.isBusy()) return;
         long now = System.currentTimeMillis();
@@ -2007,15 +2015,34 @@ public class ApplicationHook extends XposedModule {
         lastVerificationLaunch = now;
         mainHandler.post(() -> {
             try {
-                Intent intent = new Intent(Intent.ACTION_VIEW);
-                intent.setClassName(ClassUtil.PACKAGE_NAME, ClassUtil.CURRENT_USING_ACTIVITY);
-                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
+                Context ctx = context;
+                if (ctx == null) return;
+                Intent intent = foregroundIntent(ctx);
+                ctx.startActivity(intent);
                 Log.record("风控验证🔐已将支付宝切到前台，等待验证界面弹出");
+                // 同一份卡死诊断日志：这是模块唯一会主动改变窗口栈的动作，和看门狗的现场放一起才能对时序
+                Log.freeze("风控验证🔐拉起前台#" + intent.getAction() + "#" + intent.getComponent()
+                        + "#flags=0x" + Integer.toHexString(intent.getFlags()));
             } catch (Throwable t) {
                 Log.err(TAG, "showVerification err:", t);
             }
         });
+    }
+
+    /**
+     * 把支付宝拉到前台用的 intent：优先桌面图标那条（复用已有任务，不新建闪屏实例）；
+     * 取不到才退回点名 {@code CURRENT_USING_ACTIVITY}，并补 {@code CLEAR_TOP}+{@code RESET_TASK_IF_NEEDED}
+     * 让它别在栈顶多叠一层。
+     */
+    private static Intent foregroundIntent(Context ctx) {
+        Intent intent = ctx.getPackageManager().getLaunchIntentForPackage(ClassUtil.PACKAGE_NAME);
+        if (intent == null) {
+            intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(ClassUtil.PACKAGE_NAME, ClassUtil.CURRENT_USING_ACTIVITY)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return intent;
     }
 
     public static void reLogin() {

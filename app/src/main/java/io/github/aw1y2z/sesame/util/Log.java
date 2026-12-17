@@ -145,6 +145,10 @@ public class Log {
         return getUserLogger("captcha", "CAPTCHA", "{d HH:mm:ss.SSS} {t}: {m}");
     }
 
+    private static Logger freezeLogger() {
+        return getUserLogger("freeze", "FREEZE", "{d HH:mm:ss.SSS} {t}: {m}");
+    }
+
     private static Logger farmLogger() {
         return getUserLogger("farm", "FARM", "{d HH:mm:ss.SSS} {t}: {m}");
     }
@@ -314,6 +318,19 @@ public class Log {
             runtimeCaptchaLogger().i(withUser(s));
         }
         writeModuleLog(s, io.github.aw1y2z.sesame.data.AppConfig.INSTANCE.getEnableCaptchaLog(), Log::captchaLogger);
+    }
+
+    /**
+     * 卡死诊断：主线程看门狗的现场、以及模块主动把支付宝拉到前台这类会动窗口的动作，统一写
+     * {@code freeze.<date>.log}。
+     *
+     * <p>**不受任何日志开关控制**，也不调用 countModuleLog。这类记录一旦缺失就等于现场丢了，而且
+     * 它的第一条通常发生在账号还没解析出来的时候（看门狗在宿主前台服务 onCreate 里启动，那时
+     * {@code UserIdMap.getCurrentUid()} 还是 null，日志会落到 {@code log/default/}）——所以不能再叠一层
+     * 开关判断，否则用户关掉运行日志就什么都抓不到。
+     */
+    public static void freeze(String s) {
+        freezeLogger().i(withUser(s));
     }
 
     public static void farm(String s) {

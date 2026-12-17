@@ -9,6 +9,12 @@ went to the empty window. Two guards here: the notification must not launch the 
 at all, and the translucent theme plus the finish() fallback must only apply to the transit page
 the module itself started (that page is global: external apps, auth and payment flows use it too,
 and killing a slow cold-start route would break them).
+
+Same bug class, second site: showVerification() used to hand-build `ACTION_VIEW` aimed straight at
+`AlipayLogin` (the splash) with no data and only FLAG_ACTIVITY_NEW_TASK. The splash cannot route
+that, so it stacks on top and never finishes -- and a splash swallows Back too, which is why touch
+*and* Back died together while the page below kept animating. It must use the launcher intent, so
+the existing task is brought forward instead of a second splash being pushed on top.
 """
 from pathlib import Path
 import sys
@@ -56,4 +62,19 @@ assert scheme.index("schemeTransitExpectAt = System.currentTimeMillis()") < sche
 assert "schemeTransitExpectAt = 0L" in scheme, \
     "clear the mark when startActivity fails, or a later unrelated transit page gets claimed"
 
-print("PASS alipays:// transit page: launcher-intent notification, module-scoped theme and finish fallback")
+# 3. Bringing the host forward reuses its launcher intent; a hand-built ACTION_VIEW at the splash
+#    stacks a window that eats both touch and Back.
+verify_start = HOOK.index("public static void showVerification()")
+verify = HOOK[verify_start:HOOK.index("private static Intent foregroundIntent(")]
+assert "foregroundIntent(" in verify, "showVerification must go through the shared foreground intent"
+assert "ACTION_VIEW" not in verify, \
+    "no ACTION_VIEW at AlipayLogin: the splash cannot route it, stays on top and swallows touch and Back"
+
+fg_start = HOOK.index("private static Intent foregroundIntent(")
+fg = HOOK[fg_start:HOOK.index("\n    }\n", fg_start)]
+assert "getLaunchIntentForPackage" in fg, "bring the host forward the way the launcher icon does"
+assert "FLAG_ACTIVITY_NEW_TASK" in fg, "starting an activity from a non-activity context needs NEW_TASK"
+assert "FLAG_ACTIVITY_CLEAR_TOP" in fg and "FLAG_ACTIVITY_RESET_TASK_IF_NEEDED" in fg, \
+    "the fallback names the splash directly, so it must not add a second instance on top of the task"
+
+print("PASS host foreground launches: launcher-intent notification and verification, module-scoped transit page")

@@ -1122,6 +1122,11 @@ public class FileUtil {
     public static File getErrorLogFile() {
         return getLogFile("error");
     }
+
+    /** 卡死诊断日志：主线程看门狗与「把支付宝拉到前台」这类会动窗口的动作都写这里，单独一份便于反馈 */
+    public static File getFreezeLogFile() {
+        return getLogFile("freeze");
+    }
     
     private static java.util.List<File> getLogFiles() {
         java.util.List<File> result = new java.util.ArrayList<>();

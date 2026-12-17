@@ -4,8 +4,9 @@ It exists because the module's own logs cannot see the host's UI: a user hit "co
 background,画面和 gif 正常 but touch and back are both dead, only killing the app helps" and the
 logs of that night showed healthy module threads, no leftover captcha dialog and no injected
 touch -- i.e. nothing. The watchdog pings the host main thread from a worker and, when the ping
-is not answered, writes the main thread's stack plus the UI state to the error log, which is what
-tells a blocked main thread apart from a dead window.
+is not answered, writes the main thread's stack plus the UI state to its own freeze log, which is
+what tells a blocked main thread apart from a dead window. Its own file, unconditional and
+separate from every log switch, is what the user hands over after a freeze.
 
 Guards: it must not run on the main thread, must not crash the host, must not spam the log, and
 must not keep piling pings onto an already blocked main thread.
@@ -29,6 +30,13 @@ loop = DOG[DOG.index("private static void loop()"):DOG.index("private static voi
 assert "Thread.sleep(PING_INTERVAL_MS)" in loop, "probe on an interval, not in a busy loop"
 assert "catch (Throwable t)" in loop, "a diagnostic must never crash the host process"
 assert "Thread.currentThread().interrupt()" in loop, "restore the interrupt flag and stop on interrupt"
+# The "watchdog started" line is written from the worker after the first sleep, not from start():
+# start() runs inside the host's foreground-service onCreate, where UserIdMap.getCurrentUid() is
+# still null, so the line would land in log/default/ and the user would never find it.
+assert "Log.freeze(" in loop and "announced" in loop, \
+    "announce the watchdog from the worker, after the first sleep, so the line lands in the account's log dir"
+assert "Log.record(" not in start and "Log.freeze(" not in start, \
+    "start() must not log: the account's log directory is not resolved yet at that point"
 
 probe = DOG[DOG.index("private static void probe("):DOG.index("/** 记一次现场")]
 assert "if (!main.post(" in probe, \
@@ -41,7 +49,7 @@ assert probe.index("report(sentAt)") < probe.index("pong.await();"), \
 report = DOG[DOG.index("/** 记一次现场"):DOG.index("/** 顶层 Activity")]
 assert "REPORT_COOLDOWN_MS" in report, "throttle the report; a long stall must not flood the log"
 assert "Math.min(stack.length, STACK_FRAMES)" in report, "cap the dumped stack"
-assert "Log.error(" in report, "the stack belongs in the error log, where the user collects it"
+assert "Log.freeze(" in report, "the stack belongs in the dedicated freeze log, which the user hands over"
 assert "catch (Throwable t)" in report, "failing to read the stack must still leave the report"
 
 ui = DOG[DOG.index("/** 顶层 Activity"):]
@@ -63,4 +71,18 @@ assert "seenDialogs" not in CAPTCHA, \
 assert "dialog.isShowing()" in ui, "report only dialogs that are still showing"
 assert "DIALOG_NAMES_LIMIT" in ui, "cap how many dialog class names one report prints"
 
-print("PASS main-thread watchdog: daemon probe, bounded wait, throttled stack dump, UI snapshot")
+# The freeze log must not sit behind a log switch: the first record of a freeze is the whole point,
+# and a user who turned the runtime log off would collect nothing.
+LOG = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/util/Log.java").read_text(encoding="utf-8")
+freeze = LOG[LOG.index("public static void freeze(String s)"):]
+freeze = freeze[:freeze.index("\n    }\n")]
+assert "AppConfig" not in freeze, "freeze() must write unconditionally: no log switch may hide a freeze"
+assert 'getUserLogger("freeze"' in LOG, "freeze records need their own file, not a shared category"
+
+# Bringing the host to the foreground is the module's only deliberate change to the window stack,
+# so it is recorded in the same file: without it the watchdog's snapshot has no timeline to sit in.
+verify = HOOK[HOOK.index("public static void showVerification()"):]
+verify = verify[:verify.index("private static Intent foregroundIntent(")]
+assert "Log.freeze(" in verify, "record the foreground launch in the freeze log, next to the watchdog's snapshot"
+
+print("PASS main-thread watchdog: daemon probe, bounded wait, throttled stack dump, UI snapshot, dedicated freeze log")
