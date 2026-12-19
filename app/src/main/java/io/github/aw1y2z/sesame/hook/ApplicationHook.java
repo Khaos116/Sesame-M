@@ -2002,14 +2002,17 @@ public class ApplicationHook extends XposedModule {
     /**
      * 风控要求验证（1009 等）：把支付宝拉到前台让验证界面弹出，由自动滑块处理；10 分钟内只拉一次。
      *
-     * <p>这里只能用桌面图标那条启动 intent（{@code ACTION_MAIN}+{@code CATEGORY_LAUNCHER}），它会把
-     * 已有任务整个提到前台。原先手搓 {@code ACTION_VIEW} 直接点名 {@code AlipayLogin}（闪屏页）且不带
-     * data：闪屏页路由不到目标就压在栈顶不 finish，它又吞返回键，于是触摸和返回同时失效、底下的页面
-     * 照常渲染（只 pause 不 stop，gif 继续动），只能杀进程——和通知栏那条空 appId 的 scheme 是同一类
-     * 问题（见 {@code NotificationUtil.start}）。
+     * <p>只能把已有任务整个提到前台，不能点名启动任何页面。支付宝的 launcher activity 本身就是
+     * {@code AlipayLogin}（闪屏页），所以 {@code getLaunchIntentForPackage} 拿到的 component 和手搓
+     * {@code ACTION_VIEW} 点名它完全一样——闪屏页路由不到目标就压在栈顶不 finish，它又吞返回键，于是
+     * 触摸和返回同时失效、底下的页面照常渲染（只 pause 不 stop，gif 继续动），只能杀进程。和通知栏
+     * 那条空 appId 的 scheme 是同一类问题（见 {@code NotificationUtil.start}）。
      */
     public static void showVerification() {
         if (mainHandler == null || AccountSwitchController.isBusy()) return;
+        // 已经在前台就没有要做的事；这时窗口栈如果已经坏了，再拉一次只会多叠一层。
+        // 放在节流之前：前台跳过不该占掉 10 分钟冷却，否则切到后台后真正要拉时反而拉不动。
+        if (SimplePageManager.isAppForeground()) return;
         long now = System.currentTimeMillis();
         if (now - lastVerificationLaunch < 10 * 60_000L) return;
         lastVerificationLaunch = now;
@@ -2030,19 +2033,35 @@ public class ApplicationHook extends XposedModule {
     }
 
     /**
-     * 把支付宝拉到前台用的 intent：优先桌面图标那条（复用已有任务，不新建闪屏实例）；
-     * 取不到才退回点名 {@code CURRENT_USING_ACTIVITY}，并补 {@code CLEAR_TOP}+{@code RESET_TASK_IF_NEEDED}
-     * 让它别在栈顶多叠一层。
+     * 把支付宝拉到前台用的 intent：优先拉栈顶那个 Activity 自己 + {@code SINGLE_TOP}——命中就只走
+     * {@code onNewIntent} 把任务提到前台，一个新实例都不建，什么都不会压在栈顶。
+     *
+     * <p>拿不到栈顶才退回桌面图标那条，并补上 {@code RESET_TASK_IF_NEEDED}（桌面图标本来就带，少了它
+     * 系统不做 task reset，照样新建一个闪屏页实例叠上去）。不加 {@code CLEAR_TOP}：那会把闪屏页之上的
+     * 页面全清掉，等于直接退回闪屏页。
      */
     private static Intent foregroundIntent(Context ctx) {
+        Activity top = SimplePageManager.getTopActivity();
+        if (top != null && !top.isFinishing() && !top.isDestroyed()) {
+            return new Intent().setComponent(top.getComponentName())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        }
+        return launcherIntent(ctx).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+    }
+
+    /**
+     * 桌面图标那条启动 intent（{@code ACTION_MAIN}+{@code CATEGORY_LAUNCHER}+{@code NEW_TASK}）。
+     *
+     * <p>调用方按场景自己补 flag。不要换成不带 data 的 {@code ACTION_VIEW}：{@code AlipayLogin} 既是
+     * launcher activity 也是闪屏页，它路由不到目标就压在栈顶不 finish，同时吞触摸和返回键。
+     */
+    private static Intent launcherIntent(Context ctx) {
         Intent intent = ctx.getPackageManager().getLaunchIntentForPackage(ClassUtil.PACKAGE_NAME);
         if (intent == null) {
             intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setClassName(ClassUtil.PACKAGE_NAME, ClassUtil.CURRENT_USING_ACTIVITY)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    .setClassName(ClassUtil.PACKAGE_NAME, ClassUtil.CURRENT_USING_ACTIVITY);
         }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return intent;
+        return intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
     public static void reLogin() {
@@ -2061,11 +2080,20 @@ public class ApplicationHook extends XposedModule {
             } else {
                 execDelayedHandler(Math.max(BaseModel.getCheckInterval().getValue(), 180_000));
             }
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setClassName(ClassUtil.PACKAGE_NAME, ClassUtil.CURRENT_USING_ACTIVITY);
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // 走桌面图标那条，不要不带 data 的 ACTION_VIEW：闪屏页路由不到目标就赖在栈顶吞触摸和返回键。
+            // CLEAR_TOP 而不是 foregroundIntent() 的 SINGLE_TOP：重登录必须重走一遍 onCreate，复用实例
+            // 只触发 onNewIntent，currentUid 不刷新，mainTask 会卡在 targetUid != currentUid 那个分支空转。
+            Intent intent = launcherIntent(ctx).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
             offline = true;
-            ctx.startActivity(intent);
+            try {
+                ctx.startActivity(intent);
+                // 同一份卡死诊断日志：这是模块第二个会主动改变窗口栈的动作，不记就分不清卡死是谁造成的
+                Log.freeze("重登录🔁拉起闪屏页#" + intent.getAction() + "#" + intent.getComponent()
+                        + "#flags=0x" + Integer.toHexString(intent.getFlags()));
+            } catch (Throwable t) {
+                // 后台启动受限等情况下 startActivity 会抛；这里是宿主主线程，不接住就是支付宝闪退
+                Log.err(TAG, "reLogin startActivity err:", t);
+            }
             }
         });
     }

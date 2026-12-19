@@ -91,7 +91,9 @@ public class NotificationUtil {
                 it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                         .setPackage(ClassUtil.PACKAGE_NAME);
             }
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // RESET_TASK_IF_NEEDED 是桌面图标本来就带的：少了它系统不做 task reset，照样新建一个
+            // AlipayLogin（它既是 launcher activity 也是闪屏页）实例叠到栈顶，又吞触摸又吞返回键。
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             PendingIntent pi = PendingIntent.getActivity(context, 0, it,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
