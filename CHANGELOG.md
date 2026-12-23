@@ -8,6 +8,7 @@
 
 ## 2026-12-23
 
+- docs：发布 1.3.8（`1.3.8 / 2333`，源码 `6924df2a`，仅 arm64-v8a，SHA-256 `d5582ff2…68bba`）。从已提交的树 clean 后生成。111 个回归脚本 + account_lifecycle/audit_regressions + Debug 编译 + `lintVitalNormalRelease` + Release/R8 通过；包内版本/单 ABI/v2 签名（`CN=xqe`，证书 SHA-256 与 1.3.6/1.3.7 一致）/16 KB 对齐已核对，R8 映射本机留存。`docs/版本更新说明.md` 新增 v1.3.8 段落。未实机验证。
 - chore：版本号 1.3.7 → 1.3.8（`gradle.properties` 的 `version=`）。1.3.7 连着重打了四次仍没解决卡死，这次改动面涉及新配置字段与设置页新开关，升版本号便于区分。
 - fix：卡死第四轮，12-19 那次修复也被证伪。`freeze.2026-12-23.C176.log` 里 7 次拉前台的 `flags` 全是 `0x30000000`（`NEW_TASK|SINGLE_TOP`）、`action=null`，说明新包走的正是「复用栈顶 Activity」那条分支，但仍然卡；前 5 次 component 是 `XRiverActivity`（小程序容器）、后 2 次是 `AlipayLogin`，与用户反馈的「之前卡在小鸡庄园、这次卡在首页」一一对应——**卡住的界面就是这里点名的那个 component**。根因不在点名了谁，而在用 `startActivity` 投一个不带 `appId`/`url` 的裸 intent：被点名的页面重新路由失败就赖在栈顶，小程序容器多实例时 `SINGLE_TOP` 还命不中，直接新建一个空容器压上去。改为 `ActivityManager.AppTask.moveToFront()`，只移动任务、不投递任何 intent，不触发任何 Activity 的 `onCreate`/`onNewIntent`；逐个任务试并跳过 `numActivities <= 0` 的空壳（该字段 API 29 才公开，低版本不过滤），单个任务抛错只跳过它不中止整轮（缺 `REORDER_TASKS` 时每个都抛 `SecurityException`，走完才退回兜底）。拿不到任务时才退回桌面图标那条 intent。删掉「复用栈顶 Activity + `SINGLE_TOP`」整段。日志写「已请求把宿主任务提到前台」而非「已提到前台」：Android 10 起系统可能静默拦截后台调整任务顺序，既不抛异常也不生效，无从分辨。
 - feat：`AppConfig.riskForeground`（`volatile`，**默认 false**）——风控时自动把支付宝拉到前台改为可关，设置页「风控时自动把支付宝切到前台」。开关判断放在 `mainHandler.post` 之前，关掉时连 Runnable 都不排；`shouldRiskForeground()` 不做迁移也不落盘（注入进程主线程直读）。默认关的依据：12-18 到 12-23 的 freeze 日志显示这个动作连着几天触发二十多次、风控一次都没解除，却是模块唯一会动宿主窗口栈的动作。`docs/配置项说明.md` 同步补一行。
