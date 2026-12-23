@@ -64,30 +64,57 @@ assert scheme.index("schemeTransitExpectAt = System.currentTimeMillis()") < sche
 assert "schemeTransitExpectAt = 0L" in scheme, \
     "startActivity 失败时要清掉标记，否则后面某个不相干的中转页会被认领"
 
-# 3. 拉前台不许点名 AlipayLogin：它既是 launcher activity 也是闪屏页，启动它就会在栈顶叠一个
-#    同时吞触摸和返回键的窗口。改成复用栈顶那个 Activity。
+# 3. 拉前台默认关，而且不许用 startActivity 点名任何页面：无论点名 AlipayLogin（闪屏页）还是栈顶那个
+#    Activity（12-23 日志里是小程序容器 XRiverActivity），投过去的都是一个收不到参数的 intent，被点名的
+#    页面重新路由失败就赖在栈顶，吞掉触摸和返回键——用户卡在哪个界面，就是这里点名的哪个 component。
 verify_start = HOOK.index("public static void showVerification()")
-verify = HOOK[verify_start:HOOK.index("private static Intent foregroundIntent(")]
-assert "foregroundIntent(" in verify, "showVerification 必须走公用的拉前台 intent"
+verify = HOOK[verify_start:HOOK.index("private static boolean moveHostTaskToFront(")]
+assert "AppConfig.shouldRiskForeground()" in verify, \
+    "这个动作默认必须关：连着几天触发二十多次、风控一次没解除，却是卡死的唯一来源"
+assert verify.index("AppConfig.shouldRiskForeground()") < verify.index("mainHandler.post("), \
+    "开关要在 post 之前判，关掉时连 Runnable 都不该排"
+assert "moveHostTaskToFront(" in verify, \
+    "优先用 moveToFront 把任务提到前台，它不投递任何 intent"
+assert "SimplePageManager.getTopActivity()" not in verify, \
+    "不许点名栈顶 Activity：给小程序容器投裸 intent 它会重新路由然后停住，SINGLE_TOP 还命不中"
 assert "ACTION_VIEW" not in verify, \
     "不许用 ACTION_VIEW 点名 AlipayLogin：闪屏页路由不到它，会赖在栈顶吞掉触摸和返回键"
 assert "SimplePageManager.isAppForeground()" in verify, \
     "已经在前台就没有要做的事；再拉一次只会多叠一层窗口"
 assert verify.index("SimplePageManager.isAppForeground()") < verify.index("lastVerificationLaunch <"), \
     "前台判断要放在节流之前，否则一次跳过就白白占掉 10 分钟冷却"
-
-fg_start = HOOK.index("private static Intent foregroundIntent(")
-fg = HOOK[fg_start:HOOK.index("\n    }\n", fg_start)]
-assert "SimplePageManager.getTopActivity()" in fg and "FLAG_ACTIVITY_SINGLE_TOP" in fg, \
-    "复用栈顶 Activity + SINGLE_TOP，命中就只走 onNewIntent，绝不新建实例"
-assert "isFinishing()" in fg and "isDestroyed()" in fg, \
-    "栈顶是弱引用，可能已经没了；这时要走兜底，不能对着一个死掉的 Activity 发 intent"
-assert "launcherIntent(" in fg, "兜底要按桌面图标那条路来"
-assert "FLAG_ACTIVITY_NEW_TASK" in fg, "在非 Activity 的 context 上启动 Activity 需要 NEW_TASK"
-assert "FLAG_ACTIVITY_RESET_TASK_IF_NEEDED" in fg, \
-    "桌面图标本来就带它；少了它系统不做 task reset，照样新建一个闪屏页叠上去"
-assert "FLAG_ACTIVITY_CLEAR_TOP" not in fg, \
+assert "launcherIntent(" in verify and "FLAG_ACTIVITY_RESET_TASK_IF_NEEDED" in verify, \
+    "moveToFront 失败时才退回桌面图标那条 intent，并补上它本来就带的 RESET_TASK_IF_NEEDED"
+assert "FLAG_ACTIVITY_CLEAR_TOP" not in verify, \
     "CLEAR_TOP 会把闪屏页之上的页面全清掉，那正好就是卡死时的状态"
+
+mv_start = HOOK.index("private static boolean moveHostTaskToFront(")
+mv = HOOK[mv_start:HOOK.index("\n    }\n", mv_start)]
+assert "getAppTasks()" in mv and ".moveToFront()" in mv, \
+    "moveToFront 只移动任务，不触发任何 Activity 的 onCreate/onNewIntent"
+assert "startActivity" not in mv, "这条路一旦启动 Activity 就失去意义了"
+assert "catch (Throwable" in mv and "return false" in mv, \
+    "宿主可能没声明 REORDER_TASKS；抛了要返回 false 让调用方退回启动 intent，不能崩在主线程上"
+assert "numActivities" in mv, \
+    "支付宝有多个任务，里面可能夹着页面已全销毁的空壳；把空壳提到前台只会亮一下什么都没有"
+assert mv.rindex("catch (Throwable") > mv.index("for (ActivityManager.AppTask"), \
+    "循环里要自己接住异常：单个任务抛错只跳过它，不能中止整轮——缺权限时每个都抛，走完才该退回兜底"
+assert "已请求把宿主任务提到前台" in mv, \
+    "Android 10 起系统可能静默拦截后台调整任务顺序，日志只能说「已请求」，不能说「已提到前台」"
+assert "tasks == null" in mv, \
+    "魔改 ROM 可能让 getAppTasks() 返回 null；漏判的话 for 抛的 NPE 会被外层吃掉，兜底就被跳过了"
+
+CONFIG = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/data/AppConfig.java").read_text(encoding="utf-8")
+assert "private volatile Boolean riskForeground = false;" in CONFIG, \
+    "开关默认关，且 volatile——注入进程主线程直接读它，不能有任何读盘"
+risk_start = CONFIG.index("public static boolean shouldRiskForeground()")
+risk = CONFIG[risk_start:CONFIG.index("\n    }\n", risk_start)]
+assert "legacyModelBoolean" not in risk and "save()" not in risk, \
+    "这个读取跑在宿主主线程上，不许做迁移或落盘"
+
+MAIN_UI = (ROOT / "app/src/main/java/io/github/aw1y2z/sesame/ui/miuix/MiuixMainActivity.kt").read_text(encoding="utf-8")
+assert "AppConfig.INSTANCE.riskForeground = it" in MAIN_UI and "riskForeground ?: false" in MAIN_UI, \
+    "设置页要能开关它，且界面上的默认值也是关"
 
 # 4. reLogin() 必须真的重开闪屏页走 onCreate 才能刷新 uid，所以不能复用栈顶；但也不许用不带 data 的
 #    ACTION_VIEW，不许叠出第二个实例，而且要在同一份卡死日志里留痕。
@@ -113,4 +140,4 @@ launcher = HOOK[launcher_start:HOOK.index("\n    }\n", launcher_start)]
 assert "getLaunchIntentForPackage" in launcher and "FLAG_ACTIVITY_NEW_TASK" in launcher, \
     "公用的启动 intent 就是桌面图标那条：ACTION_MAIN + CATEGORY_LAUNCHER + NEW_TASK"
 
-print("PASS 宿主拉前台：通知栏与风控验证走启动 intent、重登录走闪屏页不叠层、中转页只认模块自己发起的")
+print("PASS 宿主拉前台：风控拉前台默认关且走 moveToFront、通知栏与重登录走启动 intent 不叠层、中转页只认模块自己发起的")

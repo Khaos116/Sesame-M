@@ -8,6 +8,7 @@ import io.github.aw1y2z.sesame.data.Agreement;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.Application;
 import android.app.PendingIntent;
@@ -2002,14 +2003,25 @@ public class ApplicationHook extends XposedModule {
     /**
      * 风控要求验证（1009 等）：把支付宝拉到前台让验证界面弹出，由自动滑块处理；10 分钟内只拉一次。
      *
-     * <p>只能把已有任务整个提到前台，不能点名启动任何页面。支付宝的 launcher activity 本身就是
-     * {@code AlipayLogin}（闪屏页），所以 {@code getLaunchIntentForPackage} 拿到的 component 和手搓
-     * {@code ACTION_VIEW} 点名它完全一样——闪屏页路由不到目标就压在栈顶不 finish，它又吞返回键，于是
-     * 触摸和返回同时失效、底下的页面照常渲染（只 pause 不 stop，gif 继续动），只能杀进程。和通知栏
-     * 那条空 appId 的 scheme 是同一类问题（见 {@code NotificationUtil.start}）。
+     * <p>**默认关**（{@link AppConfig#shouldRiskForeground()}）。12-18 到 12-23 的
+     * {@code freeze.<日期>.log} 显示这个动作连着几天触发二十多次、风控一次都没解除，却是模块唯一会去
+     * 动宿主窗口栈的动作。
+     *
+     * <p>只能把整个任务提到前台，**不能用 startActivity 点名任何页面**。两轮都栽在这上面：
+     * <ul>
+     *   <li>点名 {@code AlipayLogin}（它既是 launcher activity 也是闪屏页）——收不到路由目标就压在栈顶
+     *       不 finish，而且连返回键一起吞；
+     *   <li>改成「拉栈顶那个 Activity 自己 + {@code SINGLE_TOP}」也不行——12-23 日志里栈顶是
+     *       {@code XRiverActivity}（小程序容器），给它投一个不带 appId/url 的裸 intent，它一样会去重新
+     *       路由然后停住，{@code SINGLE_TOP} 还命不中就直接新建一个空容器压上去。
+     * </ul>
+     * 所以改用 {@link ActivityManager.AppTask#moveToFront()}：它只移动任务，不投递任何 intent，不会触发
+     * 任何 Activity 的 {@code onCreate}/{@code onNewIntent}。缺 {@code REORDER_TASKS} 权限时才退回桌面
+     * 图标那条 intent——那至少是 {@code AlipayLogin} 本来就该处理的 action。
      */
     public static void showVerification() {
         if (mainHandler == null || AccountSwitchController.isBusy()) return;
+        if (!AppConfig.shouldRiskForeground()) return;
         // 已经在前台就没有要做的事；这时窗口栈如果已经坏了，再拉一次只会多叠一层。
         // 放在节流之前：前台跳过不该占掉 10 分钟冷却，否则切到后台后真正要拉时反而拉不动。
         if (SimplePageManager.isAppForeground()) return;
@@ -2020,7 +2032,11 @@ public class ApplicationHook extends XposedModule {
             try {
                 Context ctx = context;
                 if (ctx == null) return;
-                Intent intent = foregroundIntent(ctx);
+                if (moveHostTaskToFront(ctx)) {
+                    Log.record("风控验证🔐已将支付宝切到前台，等待验证界面弹出");
+                    return;
+                }
+                Intent intent = launcherIntent(ctx).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                 ctx.startActivity(intent);
                 Log.record("风控验证🔐已将支付宝切到前台，等待验证界面弹出");
                 // 同一份卡死诊断日志：这是模块唯一会主动改变窗口栈的动作，和看门狗的现场放一起才能对时序
@@ -2033,20 +2049,45 @@ public class ApplicationHook extends XposedModule {
     }
 
     /**
-     * 把支付宝拉到前台用的 intent：优先拉栈顶那个 Activity 自己 + {@code SINGLE_TOP}——命中就只走
-     * {@code onNewIntent} 把任务提到前台，一个新实例都不建，什么都不会压在栈顶。
+     * 把支付宝自己的任务整个提到前台，不投递任何 intent，因而不会在栈顶多出任何页面。
      *
-     * <p>拿不到栈顶才退回桌面图标那条，并补上 {@code RESET_TASK_IF_NEEDED}（桌面图标本来就带，少了它
-     * 系统不做 task reset，照样新建一个闪屏页实例叠上去）。不加 {@code CLEAR_TOP}：那会把闪屏页之上的
-     * 页面全清掉，等于直接退回闪屏页。
+     * <p>{@code getAppTasks()} 按最近使用排序，但支付宝有多个任务（小程序/H5 容器各有自己的
+     * {@code taskAffinity}），其中可能夹着页面已经全销毁的空壳——把空壳提上来只会亮一下什么都没有，
+     * 所以逐个试、跳过空的。单个任务抛错也只跳过它，不中止整轮：缺 {@code REORDER_TASKS} 时每个都会抛
+     * {@code SecurityException}，循环走完自然返回 false 退回兜底。
+     *
+     * @return 已向系统请求提到前台则 true；一个任务都没成功则 false，由调用方退回启动 intent 那条路
      */
-    private static Intent foregroundIntent(Context ctx) {
-        Activity top = SimplePageManager.getTopActivity();
-        if (top != null && !top.isFinishing() && !top.isDestroyed()) {
-            return new Intent().setComponent(top.getComponentName())
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    private static boolean moveHostTaskToFront(Context ctx) {
+        ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+        if (am == null) return false;
+        List<ActivityManager.AppTask> tasks;
+        try {
+            tasks = am.getAppTasks();
+        } catch (Throwable t) {
+            Log.freeze("风控验证🔐取宿主任务列表失败，退回启动 intent#" + t);
+            return false;
         }
-        return launcherIntent(ctx).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        // AOSP 不会返回 null，魔改 ROM 不好说；漏判的话 for 会抛 NPE 到外层 catch，兜底就被跳过了
+        if (tasks == null) return false;
+        String failure = null;
+        for (ActivityManager.AppTask task : tasks) {
+            try {
+                // numActivities 是 API 29 才公开的字段，低版本只能不做这层过滤
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        && task.getTaskInfo().numActivities <= 0) continue;
+                task.moveToFront();
+                // 写「已请求」而不是「已提到前台」：Android 10 起系统可能静默拦截后台调整任务顺序，
+                // 既不抛异常也不生效，这里无从分辨
+                Log.freeze("风控验证🔐已请求把宿主任务提到前台（moveToFront，未投递任何 intent）");
+                return true;
+            } catch (Throwable t) {
+                failure = String.valueOf(t);
+            }
+        }
+        // 只记一条：缺权限时每个任务都会抛同样的异常，没必要刷屏
+        if (failure != null) Log.freeze("风控验证🔐moveToFront 失败，退回启动 intent#" + failure);
+        return false;
     }
 
     /**

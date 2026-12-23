@@ -82,7 +82,7 @@ assert 'getUserLogger("freeze"' in LOG, "freeze records need their own file, not
 # Bringing the host to the foreground is the module's only deliberate change to the window stack,
 # so it is recorded in the same file: without it the watchdog's snapshot has no timeline to sit in.
 verify = HOOK[HOOK.index("public static void showVerification()"):]
-verify = verify[:verify.index("private static Intent foregroundIntent(")]
+verify = verify[:verify.index("private static Intent launcherIntent(")]
 assert "Log.freeze(" in verify, "record the foreground launch in the freeze log, next to the watchdog's snapshot"
 
 # The freeze file is only useful if the user can hand it over, so it is reachable in the app:

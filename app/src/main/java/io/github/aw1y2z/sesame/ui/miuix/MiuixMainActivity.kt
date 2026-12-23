@@ -1149,6 +1149,16 @@ fun ConfigTab(activity: MiuixMainActivity, currentAccount: String) {
             activity.saveAppConfig({ AppConfig.INSTANCE.newPuzzleSlider = it })
             newPuzzleSlider = it
         }
+        // 默认关:这个动作连着几天触发二十多次、风控一次没解除,却是卡死的唯一来源(见 showVerification)
+        var riskForeground by remember { mutableStateOf(AppConfig.INSTANCE.riskForeground ?: false) }
+        BooleanSwitch(
+            "风控时自动把支付宝切到前台",
+            riskForeground,
+            summary = "默认关。开启后风控要验证时会把支付宝调到前台好让验证弹窗出来,可能导致界面点不动"
+        ) {
+            activity.saveAppConfig({ AppConfig.INSTANCE.riskForeground = it })
+            riskForeground = it
+        }
     }
     Spacer(Modifier.height(16.dp))
 }

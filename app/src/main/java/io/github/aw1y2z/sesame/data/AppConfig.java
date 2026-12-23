@@ -71,6 +71,16 @@ public class AppConfig {
     // d1ad4438 由 closeCaptchaDialogVPN 更名而来：旧配置文件仍是老字段名，用别名接住，避免老用户设置被静默重置
     @JsonAlias("closeCaptchaDialogVPN")
     private Boolean closeCaptchaDialog = true;
+    /**
+     * 风控要求验证时是否主动把支付宝拉到前台（见 {@code ApplicationHook.showVerification}）。
+     *
+     * <p>volatile：注入进程的主线程直接读它，不能有任何读盘。
+     *
+     * <p>**默认关**：12-18 到 12-23 的 {@code freeze.<日期>.log} 显示这个动作连着几天触发了二十多次、
+     * 风控一次都没解除，却是模块唯一会去动宿主窗口栈的动作，每次都可能把一个收不到参数的页面压在栈顶
+     * 导致触摸和返回键一起失效。要自动过验证的人自己打开。
+     */
+    private volatile Boolean riskForeground = false;
 
     /**
      * 已同意的条款版本，与 {@link Agreement#VERSION} 比较，小于即需重新确认。
@@ -204,6 +214,14 @@ public class AppConfig {
 
     public Boolean getBatteryPerm() { return batteryPerm; }
     public void setBatteryPerm(Boolean value) { batteryPerm = value; }
+
+    public Boolean getRiskForeground() { return riskForeground; }
+    public void setRiskForeground(Boolean value) { riskForeground = value; }
+
+    /** 注入进程主线程直接读，没有迁移也不读盘；字段缺失（老配置文件）按关处理 */
+    public static boolean shouldRiskForeground() {
+        return Boolean.TRUE.equals(INSTANCE.riskForeground);
+    }
 
     public static synchronized boolean shouldAutoPuzzleSlider() {
         if (INSTANCE.autoPuzzleSlider != null) return INSTANCE.autoPuzzleSlider;
