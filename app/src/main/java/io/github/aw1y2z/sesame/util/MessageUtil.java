@@ -422,6 +422,35 @@ public class MessageUtil {
     }
 
     /**
+     * 无客户端代报通道、由游戏服务端按真实游玩计数的任务专用自动拉黑入口。
+     * <p>已由用户手动或预置加入黑名单的条目不接管为自动项，避免自动解禁动用户数据。
+     */
+    public static boolean autoBlackListGameTask(String listField, String blackKey) {
+        if (listField == null || listField.isEmpty() || blackKey == null || blackKey.isEmpty()) {
+            return false;
+        }
+        String[] target = autoBlackListTarget(listField);
+        if (target == null) {
+            Log.i(TAG, "自动拉黑列表未登记:" + listField);
+            return false;
+        }
+        try {
+            AutoBlackListMap.ensureLoaded();
+            String key = autoBlackKey(target[0], listField, blackKey);
+            SelectModelField field = findTaskListField(target[0], listField);
+            if (field != null && field.getValue() != null && field.getValue().contains(blackKey)
+                    && !AutoBlackListMap.getMap().containsKey(key)) {
+                return false;
+            }
+        } catch (Throwable t) {
+            Log.err(TAG, "autoBlackListGameTask err:", t);
+            return false;
+        }
+        MarkTaskBlackList(target[0], listField, target[1], blackKey);
+        return true;
+    }
+
+    /**
      * 各任务列表的白名单：键为 listTitle（字段名，与 {@link #BLACKLIST_LIST_TARGETS} 一致），
      * 值为不应被「自动拉黑」机制添加的任务标题集合。
      * <p>只用于拦截自动拉黑入口（{@link #MarkTaskBlackList}），<b>绝不删除用户手动加入黑名单的条目</b>。
@@ -847,6 +876,78 @@ public class MessageUtil {
             }
         } catch (Throwable t) {
             Log.err(TAG, "sweepReleasedDefaults err:", t);
+        }
+    }
+
+    /** 一次性误拉黑释放清单：{模块名, 黑名单字段, 条目键}，只含非交易纯浏览/访问即得/自然存量达标项 */
+    private static final String[][] MIS_BLACKLIST_RELEASE_ITEMS = {
+            {"AntOrchard", "OrchardChouChouLeTaskList", "攒3000支金豆得1次机会"},
+            {"AntOrchard", "OrchardChouChouLeTaskList", "攒5000支金豆得1次机会"},
+            {"AntOrchard", "OrchardChouChouLeTaskList", "攒8000支金豆得2次机会"},
+            {"AntOrchard", "OrchardChouChouLeTaskList", "攒2.5万支金豆得3次机会"},
+            {"AntOrchard", "OrchardChouChouLeTaskList", "攒3.5万支金豆得3次机会"},
+            {"AntOrchard", "AntOrchardTaskList", "今天吃点啥？逛逛闪购"},
+            {"AntOrchard", "AntOrchardTaskList", "逛一逛菜鸟领好礼"},
+            {"AntOrchard", "AntOrchardTaskList", "逛一逛玩赚支付宝"},
+            {"AntOrchard", "AntOrchardTaskList", "逛一逛淘金币"},
+            {"AntOrchard", "AntOrchardTaskList", "逛一逛闲鱼"},
+            {"AntFarm", "AntKitchenTaskList", "王者征途完成10个任务"},
+            {"AntFarm", "AntFarmDoFarmTaskList", "逛我的快递包裹游历"},
+            {"AntStall", "AntStallTaskList", "逛羊舍喂小羊"},
+            {"AntStall", "AntStallTaskList", "去快手逛一逛"},
+            {"AntStall", "AntStallTaskList", "去一淘APP逛逛"},
+            {"AntOcean", "AntOceanFishBlackList", "逛支付宝回收"}
+    };
+
+    /** 第二版迁移：释放曾被 taskType 含 huishou 字样误判重新永久拉黑的纯浏览项 */
+    private static final String[][] MIS_BLACKLIST_RELEASE_V2_ITEMS = {
+            {"AntOcean", "AntOceanFishBlackList", "逛支付宝回收"}
+    };
+    /**
+     * 一次性释放历史误拉黑的可自动任务：通过 ConfigV2/SelectModelField 自身 API 移除，成功后落独立标记文件。
+     * <p>只迁移一次，之后用户手动再拉黑完全有效；同时清掉对应自动拉黑记录，避免残留 blackDay=-1 记录。
+     */
+    public static void releaseMisBlacklistedTasksOnce() {
+        runMisBlackListRelease("blacklist_misrelease_v1.done", MIS_BLACKLIST_RELEASE_ITEMS);
+        runMisBlackListRelease("blacklist_misrelease_v2.done", MIS_BLACKLIST_RELEASE_V2_ITEMS);
+    }
+
+    private static void runMisBlackListRelease(String markerName, String[][] items) {
+        try {
+            String uid = UserIdMap.getCurrentUid();
+            if (uid == null || uid.trim().isEmpty()) {
+                return;
+            }
+            java.io.File marker = new java.io.File(FileUtil.MAIN_DIRECTORY_FILE, markerName);
+            if (marker.exists()) {
+                return;
+            }
+            AutoBlackListMap.load();
+            boolean configChanged = false;
+            boolean autoChanged = false;
+            for (String[] row : items) {
+                String module = row[0], listField = row[1], item = row[2];
+                SelectModelField field = findTaskListField(module, listField);
+                if (field != null && field.getValue() != null && field.getValue().contains(item)) {
+                    field.remove(item);
+                    configChanged = true;
+                    Log.record("黑名单治理🧹释放误拉黑任务[" + item + "]重新交给自动流程");
+                }
+                String abKey = autoBlackKey(module, listField, item);
+                if (AutoBlackListMap.get(abKey) != null) {
+                    AutoBlackListMap.remove(abKey);
+                    autoChanged = true;
+                }
+            }
+            boolean configSaved = !configChanged || ConfigV2.save(uid, false);
+            if (autoChanged) {
+                AutoBlackListMap.save();
+            }
+            if (configSaved) {
+                FileUtil.write2File("1", marker);
+            }
+        } catch (Throwable t) {
+            Log.err(TAG, "runMisBlackListRelease err:", t);
         }
     }
 
