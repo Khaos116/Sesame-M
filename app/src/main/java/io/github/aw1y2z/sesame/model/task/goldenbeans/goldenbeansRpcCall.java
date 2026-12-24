@@ -3,6 +3,7 @@ package io.github.aw1y2z.sesame.model.task.goldenbeans;
 import io.github.aw1y2z.sesame.hook.ApplicationHook;
 import io.github.aw1y2z.sesame.model.base.TaskAlternative;
 import io.github.aw1y2z.sesame.util.MyUtils;
+import io.github.aw1y2z.sesame.util.idMap.UserIdMap;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -83,6 +84,7 @@ public class goldenbeansRpcCall {
                 || "com.alipay.antieptask.finishTaskantorchard".equals(method)
                 || "com.alipay.antieptask.receiveTaskAwardantorchard".equals(method)
                 || "com.alipay.goldenbean.miner.grab".equals(method)
+                || "com.alipay.antiep.finishTask".equals(method)
                 || "com.alipay.charitygamecenter.drawGameCenterAward".equals(method)
                 || "com.alipay.antcommonweal.exchange.h5.exchangeBenefit".equals(method)
                 || "com.alipay.goldenbean.manureExchange".equals(method);
@@ -288,6 +290,19 @@ public class goldenbeansRpcCall {
         params.put("source", MINER_PAGE_SOURCE);
         params.put("version", VERSION);
         return request("com.alipay.goldenbean.miner.index", params);
+    }
+
+    /** 金猫矿工「额外挖矿次数」时长任务结项 */
+    public static String finishMinerExtraTask(String taskId, String sceneCode) throws Exception {
+        JSONObject params = MyUtils.newJSONObject();
+        params.put("outBizNo", taskId + "_" + System.currentTimeMillis());
+        params.put("requestType", "NORMAL");
+        params.put("sceneCode", sceneCode);
+        params.put("source", "antorchard");
+        params.put("taskType", taskId);
+        params.put("userId", UserIdMap.getCurrentUid());
+        params.put("version", VERSION);
+        return request("com.alipay.antiep.finishTask", params);
     }
 
     /** 金猫矿工抓取 */

@@ -194,6 +194,7 @@ public class FlowCheck {
     }
     static String tasks(JSONArray list) { return ok().put("data", new JSONObject().put("toCompleteVOS", list)).toString(); }
     static class AntFarm { static boolean isUnrelatedPigeonFeedback(JSONObject item) { return "OTHER".equals(item.optString("cateId")); } static boolean bindPigeonFeedback(JSONArray items) { return true; } }
+    static class RpcRequestGuard {static String errorMessage(JSONObject j){return "reason";}}
     static class Member {
         static final int GAME_CENTER_CERT_LIMIT=30;
         Field<Set<String>> MemberCreditSesameTaskList = new Field<>(new HashSet<>());
@@ -461,16 +462,16 @@ public class FlowCheck {
         assert Member.collectNotDoneIds("{\"success\":true,\"data\":{\"taskModuleList\":[]}}",pending,new HashMap<>()) && pending.isEmpty();
         assert Member.collectNotDoneIds("{\"success\":true,\"data\":{\"taskModuleList\":[{\"taskList\":[{\"taskId\":\"T\",\"taskStatus\":\"NOT_DONE\"}]}]}}",pending,new HashMap<>()) && pending.contains("T");
         for (JSONObject taskModule : new JSONObject[]{new JSONObject(),new JSONObject().put("needReceive","true"),
-                new JSONObject().put("needReceiveTaskCertCnt","1"),new JSONObject().put("needReceiveTaskCertCnt",1.5),
-                new JSONObject().put("needReceive",true).put("reachTaskCertLimit",true)}) {
+                new JSONObject().put("needReceiveTaskCertCnt","1"),new JSONObject().put("needReceiveTaskCertCnt",1.5)}) {
             reset(); AntMemberRpcCall.gameHome=new JSONObject().put("success",true).put("data",
                 new JSONObject().put("taskModule",taskModule).put("taskPrizePopup",JSONObject.NULL)).toString();
             m.gameCenterTaskPrize(); assert AntMemberRpcCall.prizes==0;
         }
         reset(); AntMemberRpcCall.gameHome="broken";m.gameCenterTaskPrize();assert AntMemberRpcCall.prizes==0;
-        for (JSONObject taskModule : new JSONObject[]{new JSONObject().put("needReceive",true),new JSONObject().put("needReceiveTaskCertCnt",1)}) {
+        for (JSONObject taskModule : new JSONObject[]{new JSONObject().put("needReceive",true),new JSONObject().put("needReceiveTaskCertCnt",1),
+                new JSONObject().put("needReceive",true).put("reachTaskCertLimit",true)}) {
             reset(); AntMemberRpcCall.gameHome=new JSONObject().put("success",true).put("data",new JSONObject().put("taskModule",taskModule)).toString();
-            m.gameCenterTaskPrize(); assert AntMemberRpcCall.prizes==1;
+            m.gameCenterTaskPrize(); assert AntMemberRpcCall.prizes==2:"no-progress claims must stop after two passes";
         }
         fertilize(false,101,true,true); fertilize(true,105,true,true); fertilize(true,106,true,false);
         fertilize(false,99,true,false); fertilize(true,null,false,false); fertilize(true,"bad",false,false);

@@ -100,7 +100,10 @@ final class AntForestGame {
                 }
                 sum += amount;
             }
-            TimeUtil.sleep(5000L + (long) (Math.random() * 5000L));
+            // 50g 游戏局按服务端下发的对局时长等待，提前结算容易触发 1009；其余局维持原节奏
+            int playSeconds = Math.min(120, Math.max(1, difficultyInfo.optInt("playtime", 15)));
+            TimeUtil.sleep(sum == 50 ? playSeconds * 1000L + 2000L + (long) (Math.random() * 3000L)
+                    : 5000L + (long) (Math.random() * 5000L));
             jo = MyUtils.newJSONObject(AntForestRpcCall.energyRainSettlement(sum, token));
             if (!MessageUtil.checkResultCode(TAG, jo)) return -1;
             Toast.show("获得了[" + sum + "g]能量[能量雨]");
@@ -185,7 +188,7 @@ final class AntForestGame {
             if (!Status.hasFlagToday("EnergyRain::PlayGame")) {
                 if (!Status.hasFlagToday(SLJYD_FLAG)) {
                     checkAndDoEndGameTask();
-                    TimeUtil.sleep(4000);
+                    TimeUtil.sleep(10000L + (long) (Math.random() * 8000L));
                 }
                 for (int round = 0; round < 3; round++) {
                     JSONObject chance = MyUtils.newJSONObject(AntForestRpcCall.queryEnergyRainHome());
@@ -194,7 +197,7 @@ final class AntForestGame {
                         started |= drainEnergyRainQuota() > 0;
                         break;
                     }
-                    TimeUtil.sleep(3000);
+                    TimeUtil.sleep(6000L + (long) (Math.random() * 6000L));
                 }
             }
             if (started) host.energyHelper.finishEnergyRainFlow();
@@ -242,7 +245,7 @@ final class AntForestGame {
             if (needInit || "TODO".equals(status) || "NOT_TRIGGER".equals(status)) {
                 final String[] after = {status};
                 int successes = GameTask.Forest_sljyd.reportSync("森林救援队", 1, null, () -> {
-                    TimeUtil.sleep(2000);
+                    TimeUtil.sleep(12000L + (long) (Math.random() * 8000L));
                     after[0] = energyRainSljydStatus(MyUtils.newJSONObject(AntForestRpcCall.queryEnergyRainEndGameList()));
                     return isSljydDone(after[0]);
                 });
@@ -470,8 +473,9 @@ final class AntForestGame {
                     String awardKey = "forest::optionalplay::award::" + attemptKey + "#" + awardCount;
                     String actionType = bizInfo.optString("actionType", "");
 
-                    // 黑名单任务跳过
-                    if (host.AntForestVitalityTaskList.getValue().contains(title)) {
+                    // 黑名单只拦去做，已完成的照常领奖
+                    if (!TaskStatus.FINISHED.name().equals(taskStatus)
+                            && host.AntForestVitalityTaskList.getValue().contains(title)) {
                         continue;
                     }
                     // 底线：交易/支付/充值类一律不申报、直接跳过，绝不伪造。

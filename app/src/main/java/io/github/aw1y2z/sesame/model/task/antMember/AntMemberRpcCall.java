@@ -477,6 +477,12 @@ public class AntMemberRpcCall {
                 "[{\"__git\":\"9e159d58cce04c13a\",\"channelTaskPassThrough\":\"\",\"deviceLevel\":\"high\",\"guideType\":\"\",\"moduleId\":\"\",\"sceneId\":\"xlyy_WJCNJT\",\"source\":\"zfbhy_mc_wkenoz66\",\"unityDeviceLevel\":\"high\"}]");
     }
 
+    /** 游戏中心「试玩得积分」结算：sceneExtInfo 是服务端签名串，须原样回传 */
+    public static String completeGameCenterBrowseTask(String sceneId, String sceneExtInfo) throws JSONException {
+        return ApplicationHook.requestString("com.alipay.gamecenteruprod.biz.rpc.external.gamecenter.completeBrowseTask",
+                new JSONArray().put(MyUtils.newJSONObject().put("sceneId", sceneId).put("sceneExtInfo", sceneExtInfo)).toString(), 1, 0);
+    }
+
     /**
      * 游戏中心任务流（feedsList 里是「去玩某个游戏」的任务）
      */

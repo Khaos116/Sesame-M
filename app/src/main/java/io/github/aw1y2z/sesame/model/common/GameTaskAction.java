@@ -105,6 +105,15 @@ public final class GameTaskAction {
         catch (Exception e) { return -1; }
     }
 
+    /** 从「试玩60秒」「GAME_30s」这类文案里取秒数，依次取第一个写明的；没有返回 0。 */
+    public static int secondsInText(String... texts) {
+        for (String text : texts) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?<![0-9])([0-9]{1,4})\\s*(?:秒|[sS](?![A-Za-z]))").matcher(text == null ? "" : text);
+            if (m.find()) return Math.max(0, duration(m.group(1)));
+        }
+        return 0;
+    }
+
     public static boolean accepted(JSONObject response) {
         return !RpcRequestGuard.isFailure(response) && (Boolean.TRUE.equals(response.opt("success"))
                 || "SUCCESS".equals(response.optString("resultCode")) || "100".equals(response.optString("resultCode")));

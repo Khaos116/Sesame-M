@@ -11,6 +11,7 @@ public class AlipayMiniMarkHelper {
     private static final String TAG = "AlipayMiniMarkHelper";
     /** 承载 getAlipayMiniMark 的类名候选：不同支付宝版本路径不同 */
     private static final String[] CANDIDATE_CLASSES = {
+            "com.alipay.mobile.nebula.util.H5HttpUtils",
             "com.alibaba.mobile.nebula.util.H5HttpUtils",
             "com.alibaba.ariver.nebula.util.H5HttpUtils",
     };
@@ -33,8 +34,7 @@ public class AlipayMiniMarkHelper {
     /**
      * 获取支付宝小程序标记
      * 通过调用 H5HttpUtils.getAlipayMiniMark 方法获取小程序标记
-     * <p>实测当前支付宝版本里 {@code H5HttpUtils} 已不存在（探测两个候选类名都找不到），
-     * 该能力在本宿主上不可用：这里只做**一次**探测并说明，之后每次调用直接返回空串，
+     * <p>候选类名都找不到时该能力在本宿主上不可用：这里只做**一次**探测并说明，之后每次调用直接返回空串，
      * 不再按游戏逐条记失败日志（原先一天能刷 200 多行）。
      *
      * @param str 游戏appid

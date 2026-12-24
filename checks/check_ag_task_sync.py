@@ -838,7 +838,7 @@ for name in sorted(outer_fields):
 for name in ('creditGameCenterTaskPrize', 'initMemberTaskListMap', 'memberSign', 'queryPointCert',
              'memberPointExchangeBenefit', 'scheduleMemberExchange', 'CheckInTaskRpcManager', 'collectSesame',
              'handleGrowthGuideTasks', 'queryAndCollect', 'RecommendTask', 'OrdinaryTask', 'goldTicket',
-             'checkAndDoSignIn', 'queryAndProcessTaskList', 'gameCenterTaskPrize', 'queryPointBallList'):
+             'checkAndDoSignIn', 'queryAndProcessTaskList', 'gameCenterBrowseTask', 'gameCenterTaskPrize', 'queryPointBallList'):
     outer += f'void {name}(Object... args){{}}\n'
 outer += 'void collectBillStickers(){laterServiceCalls++;}\n' + outer_run + '\n}\n'
 for name, methods in {

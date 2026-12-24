@@ -62,8 +62,6 @@ public class AntMember extends ModelTask {
     private static final TaskAlternative.VerifyConfig VERIFY_CFG = new TaskAlternative.VerifyConfig(
             "AntMember", "AntMemberTaskList", "会员任务", "游戏中心", "🎮完成", true, msg -> Log.other(msg));
 
-    /** 游戏中心宝箱每日上限（首页 {@code taskModule.dailyTaskCertCntUpperLimit} 的兜底值）。 */
-    private static final int GAME_CENTER_CERT_LIMIT = 30;
     
     @Override
     public String getName() {
@@ -306,7 +304,8 @@ public class AntMember extends ModelTask {
                 checkAndDoSignIn();
                 //查询并处理任务列表
                 queryAndProcessTaskList();
-                //游戏中心任务奖励（整场景一键领取；游戏类任务需真实游玩才能推进，不做完成尝试）
+                //首页「试玩 N 秒得积分」按时长等满后结算；其余游戏类任务需真实游玩，不做完成尝试
+                gameCenterBrowseTask();
                 gameCenterTaskPrize();
 
                 //查询玩乐豆小球列表，有则领取
@@ -2051,50 +2050,105 @@ public class AntMember extends ModelTask {
     }
     
     /**
+     * 游戏中心首页「试玩 N 秒得积分」任务：按标题写明的秒数等满，再把服务端下发的签名参数原样回传，
+     * 完成与否以首页任务项消失或更换为准。同一任务当天只提交一次。
+     */
+    private void gameCenterBrowseTask() {
+        try {
+            JSONObject home = MyUtils.newJSONObject(AntMemberRpcCall.gameCenterHomePage());
+            JSONObject data = home.optJSONObject("data");
+            JSONObject task = data == null ? null : data.optJSONObject("browseTaskVO");
+            String ext = task == null ? "" : task.optString("sceneExtInfo").trim();
+            if (ext.isEmpty()) return;
+            String title = task.optString("taskTitle", "试玩得积分").trim(), taskId = task.optString("taskId").trim();
+            String label = "游戏中心试玩[" + title + "]";
+            if (AntMemberTaskList.getValue().contains(title) || TaskAlternative.isTransactionTask(title)) return;
+            String flag = "member::gcBrowse::" + (taskId.isEmpty() ? title : taskId);
+            if (Status.hasFlagToday(flag)) return;
+            int seconds = io.github.aw1y2z.sesame.model.common.GameTaskAction.secondsInText(title);
+            if (seconds <= 0) {
+                Log.record(label + "：跳过，标题未写明时长");
+                return;
+            }
+            if (!io.github.aw1y2z.sesame.model.common.GameTaskAction.waitCountdown("member:" + flag, seconds, label)) {
+                Log.record(label + "：计时未完成，未提交");
+                return;
+            }
+            Status.flagToday(flag);
+            JSONObject result = MyUtils.newJSONObject(AntMemberRpcCall.completeGameCenterBrowseTask(
+                    data.optString("sceneId", "xlyy_WJCNJT"), ext));
+            boolean accepted = MessageUtil.checkSuccess(TAG, result);
+            TimeUtil.sleep(1500);
+            JSONObject after = MyUtils.newJSONObject(AntMemberRpcCall.gameCenterHomePage());
+            JSONObject afterData = MessageUtil.checkSuccess(TAG, after) ? after.optJSONObject("data") : null;
+            JSONObject current = afterData == null ? null : afterData.optJSONObject("browseTaskVO");
+            // 签名参数可能每次查询都变，有任务号时只认任务号
+            boolean gone = afterData != null && (current == null || (taskId.isEmpty()
+                    ? !ext.equals(current.optString("sceneExtInfo").trim()) : !taskId.equals(current.optString("taskId").trim())));
+            if (accepted && gone) {
+                int amount = MyUtils.newJSONObject(ext).optInt("amount");
+                Log.other("游戏中心🎖️完成[" + title + "]" + (amount > 0 ? "#获得[" + amount + "积分]" : ""));
+            } else {
+                Log.record(label + "：提交" + (accepted ? "已受理" : "未受理") + "，"
+                        + (afterData == null ? "回查失败" : gone ? "任务已移除" : "任务仍在") + "，未确认到账，今日不再提交");
+            }
+        }
+        catch (TaskCancelledException e) { throw e; }
+        catch (Throwable t) {
+            Log.err(TAG, "gameCenterBrowseTask err:", t);
+        }
+    }
+
+    /**
      * 游戏中心（会员场景 xlyy_WJCNJT）宝箱领取：任务流条目无 taskId/taskStatus，不对其发完成请求，
-     * 宝箱由游戏侧上报才 +1，只领首页有待领的（上限 {@code dailyTaskCertCntUpperLimit}）；
-     * 任务名仍进「会员任务」黑名单候选供手动剔除。
+     * 宝箱由游戏侧上报才 +1，只领首页有待领的；任务名仍进「会员任务」黑名单候选供手动剔除。
+     * <p>一次批量开启可能只成功一部分，故回查到没有待领为止；未开的宝箱当日失效，
+     * 所以「已达今日获取上限」不能作为不开箱的理由。
      */
     public void gameCenterTaskPrize() {
         try {
-            JSONObject homeJo = MyUtils.newJSONObject(AntMemberRpcCall.gameCenterHomePage());
-            if (!MessageUtil.checkSuccess(TAG, homeJo)) {
-                Log.record("游戏中心首页异常：" + homeJo);
-                return;
+            int before = -1, opened = 0, stuck = 0;
+            for (int pass = 0; ; pass++) {
+                JSONObject homeJo = MyUtils.newJSONObject(AntMemberRpcCall.gameCenterHomePage());
+                if (!MessageUtil.checkSuccess(TAG, homeJo)) {
+                    Log.record("游戏中心宝箱：首页查询失败，" + (pass == 0 ? "本轮未领取" : "已提交领取，结果未确认"));
+                    return;
+                }
+                JSONObject homeData = homeJo.optJSONObject("data");
+                JSONObject taskModule = homeData == null ? null : homeData.optJSONObject("taskModule");
+                if (taskModule == null) {
+                    return;
+                }
+                Object certCount = taskModule.opt("needReceiveTaskCertCnt");
+                int count = certCount instanceof Number
+                        && ((Number) certCount).doubleValue() == taskModule.optInt("needReceiveTaskCertCnt", 0)
+                        ? Math.max(0, taskModule.optInt("needReceiveTaskCertCnt", 0)) : 0;
+                boolean needReceive = homeData.optJSONObject("taskPrizePopup") != null
+                        || Boolean.TRUE.equals(taskModule.opt("needReceive")) || count > 0;
+                if (before > count) {
+                    opened += before - count;
+                    stuck = 0;
+                } else if (pass > 0) {
+                    stuck++;
+                }
+                if (!needReceive || stuck >= 2 || pass >= 6) {
+                    if (pass > 0) {
+                        String desc = taskModule.optString("taskProgressDesc", "").trim();
+                        String summary = "游戏中心🎁[领取宝箱]" + (opened > 0 ? "[" + opened + "个]" : "")
+                                + (desc.isEmpty() ? "" : "#" + desc);
+                        if (opened > 0 || !needReceive) Log.other(summary);
+                        if (needReceive) Log.record("游戏中心宝箱：仍有待领" + (count > 0 ? count + "个" : "") + "，本轮停止，下轮重试");
+                    }
+                    return;
+                }
+                before = count;
+                JSONObject receiveJo = MyUtils.newJSONObject(AntMemberRpcCall.batchReceiveTaskPrize());
+                if (!MessageUtil.checkSuccess(TAG, receiveJo)) {
+                    Log.record("游戏中心宝箱：领取未受理#状态码=" + receiveJo.optString("resultCode", "未返回")
+                            + "#原因=" + RpcRequestGuard.errorMessage(receiveJo));
+                }
+                TimeUtil.sleep(1500);
             }
-            JSONObject homeData = homeJo.optJSONObject("data");
-            JSONObject taskModule = homeData == null ? null : homeData.optJSONObject("taskModule");
-            if (taskModule == null) {
-                return;
-            }
-            if (taskModule.has("reachTaskCertLimit") && !(taskModule.opt("reachTaskCertLimit") instanceof Boolean)) return;
-            if (Boolean.TRUE.equals(taskModule.opt("reachTaskCertLimit"))) {
-                Log.record("游戏中心宝箱已达今日上限（"
-                        + taskModule.optString("taskProgressDesc", GAME_CENTER_CERT_LIMIT + "/天") + "）");
-                return;
-            }
-            Object certCount = taskModule.opt("needReceiveTaskCertCnt");
-            boolean needReceive = homeData.optJSONObject("taskPrizePopup") != null
-                    || Boolean.TRUE.equals(taskModule.opt("needReceive"))
-                    || (certCount instanceof Number && ((Number) certCount).doubleValue() > 0
-                        && ((Number) certCount).doubleValue() == taskModule.optInt("needReceiveTaskCertCnt", 0));
-            if (!needReceive) {
-                return;
-            }
-
-            JSONObject receiveJo = MyUtils.newJSONObject(AntMemberRpcCall.batchReceiveTaskPrize());
-            if (!MessageUtil.checkSuccess(TAG, receiveJo)) {
-                Log.record("游戏中心宝箱领取失败：" + receiveJo);
-                return;
-            }
-            JSONObject receiveData = receiveJo.optJSONObject("data");
-            JSONObject prizePopup = receiveData == null ? null : receiveData.optJSONObject("prizePopup");
-            String tip = prizePopup == null ? "" : prizePopup.optString("subTitle", "").trim();
-            if (tip.isEmpty() && prizePopup != null) {
-                tip = prizePopup.optString("actionText", "").trim();
-            }
-            String desc = taskModule.optString("taskProgressDesc", "").trim();
-            Log.other("游戏中心🎁[领取宝箱]" + (tip.isEmpty() ? "" : "#" + tip) + (desc.isEmpty() ? "" : "#" + desc));
         }
         catch (TaskCancelledException e) { throw e; }
         catch (Throwable t) {

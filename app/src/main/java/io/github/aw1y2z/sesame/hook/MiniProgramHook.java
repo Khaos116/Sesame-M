@@ -51,7 +51,8 @@ public final class MiniProgramHook {
     /** 非业务域名：日志埋点/监控/小程序包静态资源 CDN，命中即不记录 */
     private static final String[] MINI_HOST_BLACKLIST = {
             "hybrid.alipay-eco.com", "xxl-log", "mmstat", "amdc.", "arms",
-            "alicdn.com", "tbcdn.cn", "alipayobjects.com", "gtimg.cn"
+            "alicdn.com", "tbcdn.cn", "alipayobjects.com", "gtimg.cn",
+            "shushu-receiver", "gravity-engine"
     };
 
     /** 静态资源后缀（按 ? 之前的路径判断）：命中即不记录 */
@@ -59,7 +60,8 @@ public final class MiniProgramHook {
             ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
             ".svg", ".woff", ".woff2", ".ttf", ".html", ".htm", ".mp4", ".mp3", ".json",
             // 游戏引擎资源：Unity/白鹭的 AssetBundle、贴图清单、骨骼动画等，实测占抓包量 90%+
-            ".txt", ".ab", ".dat", ".bin", ".bytes", ".atlas", ".skel", ".plist", ".prefab", ".asset"
+            ".txt", ".ab", ".dat", ".bin", ".bytes", ".atlas", ".skel", ".plist", ".prefab", ".asset",
+            ".assetbundle", ".unityweb", ".data", ".mf", ".bundle", ".wasm"
     };
 
     /** 游戏资源目录：命中即不记录（CDN 路径里 Assets/ab 包占绝大多数） */

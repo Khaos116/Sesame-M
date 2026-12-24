@@ -23,6 +23,7 @@ public class MallCheck {
   static JSONObject parse(String s){try{return new JSONObject(s);}catch(Exception e){return new JSONObject();}}
   static boolean ok(JSONObject j){return j.optBoolean("success");}static String describe(JSONObject j){return "failed";}
   static JSONObject findObject(JSONObject j,String k){return j.optJSONObject(k);}}
+ static class UserIdMap {static String getCurrentUid(){return "self";}}
  static class Log {static void goldenBeans(String s){}static void record(String s){}static void i(String a,String b){}
   static void printStackTrace(String a,Throwable t){throw new AssertionError(t);}}
  static class Status {static Map<String,Integer> counts=new HashMap<>();static Set<String> flags=new HashSet<>();

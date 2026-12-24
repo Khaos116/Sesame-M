@@ -93,6 +93,7 @@ public class AntOrchard extends ModelTask {
     private BooleanModelField assistFriend;
     private SelectModelField assistFriendList;
     private BooleanModelField orchardChouChouLe;
+    private BooleanModelField supportAgriScratch;
     private BooleanModelField AutoOrchardChouChouLeTaskList;
     private SelectModelField OrchardChouChouLeTaskList;
     private static int fertilizerProgress = 0;
@@ -152,6 +153,8 @@ public class AntOrchard extends ModelTask {
         modelFields.addField(orchardChouChouLe = new BooleanModelField("orchardChouChouLe", "抽抽乐(阿肥寻宝记)", false));
         modelFields.addField(AutoOrchardChouChouLeTaskList = new BooleanModelField("AutoOrchardChouChouLeTaskList", "抽抽乐任务 | 自动黑名单", true).setDependsOn("orchardChouChouLe"));
         modelFields.addField(OrchardChouChouLeTaskList = new SelectModelField("OrchardChouChouLeTaskList", "抽抽乐任务 | 黑名单列表", new LinkedHashSet<>(), AlipayOrchardChouChouLeTaskList::getList).setDependsOn("AutoOrchardChouChouLeTaskList"));
+        modelFields.addField(supportAgriScratch = new BooleanModelField("supportAgriScratch", "助农刮刮卡 | 自动刮卡与领奖", false)
+                .setDescription("领取累计施肥成就并刮掉已有的刮刮卡；刮出的券留在账户里，不下单购买"));
         return modelFields;
     }
 
@@ -208,6 +211,11 @@ public class AntOrchard extends ModelTask {
             // 农场抽抽乐
             if (orchardChouChouLe.getValue()) {
                 orchardChouChouLe();
+            }
+
+            // 放在施肥之后，本轮施肥新得的卡可一并刮掉
+            if (supportAgriScratch.getValue()) {
+                AntOrchardSupportAgri.run();
             }
 
         } catch (TaskCancelledException cancelled) {
@@ -1689,6 +1697,7 @@ public class AntOrchard extends ModelTask {
             if (!MessageUtil.checkResultCode(TAG, jo)) {
                 return;
             }
+            collectManurePots(jo);
 
             boolean inTeam = jo.optBoolean("inTeam", false);
             Log.record(inTeam ? "当前为芭芭农场 team 模式（合种/帮帮种已开启）" : "当前为普通单人农场模式");
@@ -1712,6 +1721,31 @@ public class AntOrchard extends ModelTask {
         } catch (Throwable t) {
             Log.err(TAG, "orchardListTask err:", t);
         }
+    }
+
+    /** 收取肥料厂已产出的肥料；G03 表示该锅还没到最低收取量，跳过即可。 */
+    private static void collectManurePots(JSONObject taskListResponse) {
+        JSONObject factory = taskListResponse.optJSONObject("manureFactory");
+        JSONObject manure = factory == null || !factory.optBoolean("canCollect") ? null : factory.optJSONObject("manure");
+        JSONArray pots = manure == null ? null : manure.optJSONArray("manurePotList");
+        int count = 0;
+        double total = 0;
+        for (int i = 0; pots != null && i < pots.length(); i++) {
+            JSONObject pot = pots.optJSONObject(i);
+            String potNo = pot == null ? "" : pot.optString("manurePotNO");
+            if (potNo.isEmpty() || pot.optDouble("manurePotNum", 0) <= 0) continue;
+            JSONObject result = MyUtils.newJSONObject(AntOrchardRpcCall.collectManurePot(potNo));
+            TimeUtil.sleep(800);
+            if ("G03".equals(result.optString("resultCode"))) continue;
+            if (!result.optBoolean("success") || RpcRequestGuard.isFailure(result)) {
+                Log.record("肥料厂：收取未成功，本轮停止#状态码=" + result.optString("resultCode", "未返回")
+                        + "#原因=" + RpcRequestGuard.errorMessage(result));
+                break;
+            }
+            count++;
+            total += Math.max(0, result.optDouble("collectManurePotNum", 0));
+        }
+        if (count > 0) Log.farm("肥料厂🧹收取[" + count + "锅]#获得[" + (long) total + "g肥料]");
     }
 
     /**

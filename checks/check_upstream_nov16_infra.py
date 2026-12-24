@@ -181,6 +181,7 @@ public class InfraCheck {
  }
  @@LIFECYCLE@@
  static class Intent {
+  static final int FLAG_INCLUDE_STOPPED_PACKAGES=32;int flags;Intent addFlags(int f){flags|=f;return this;}
   String action,pkg;Map<String,Object> extras=new HashMap<>();Intent(String a){action=a;}
   Intent setPackage(String p){pkg=p;return this;}String getPackage(){return pkg;}
   Intent putExtra(String k,String v){extras.put(k,v);return this;}Intent putExtra(String k,boolean v){extras.put(k,v);return this;}

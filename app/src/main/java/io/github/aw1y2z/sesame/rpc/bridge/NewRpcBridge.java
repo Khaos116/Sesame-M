@@ -145,7 +145,7 @@ public class NewRpcBridge implements RpcBridge {
                             newRpcInstance, method, false, false, "json", parseObjectMethod.invoke(null, "{\"__apiCallStartTime\":" + System.currentTimeMillis() + ",\"apiCallLink\":\"XRiverNotFound\",\"execEngine\":\"XRiver\",\"operationType\":\"" + method + "\",\"requestData\":" + data + (relation == null ? "" : ",\"relationLocal\":" + relation) + (headers == null ? "" : ",\"headers\":" + headers) + "}"), "", headers == null ? null : parseObjectMethod.invoke(null, headers), true, false, 0, false, "", null, null, null, Proxy.newProxyInstance(loader, bridgeCallbackClazzArray, new InvocationHandler() {
                                 @Override
                                 public Object invoke(Object proxy, Method innerMethod, Object[] args) {
-                                    if (args.length == 1 && "sendJSONResponse".equals(innerMethod.getName())) {
+                                    if (args != null && args.length == 1 && "sendJSONResponse".equals(innerMethod.getName())) {
                                         try {
                                             Object obj = args[0];
                                             rpcEntity.setResponseObject(obj, (String) XHelpers.callMethod(obj, "toJSONString"));
@@ -271,7 +271,7 @@ public class NewRpcBridge implements RpcBridge {
                                 newRpcInstance, method, false, false, "json", parseObjectMethod.invoke(null, "{\"__apiCallStartTime\":" + System.currentTimeMillis() + ",\"apiCallLink\":\"XRiverNotFound\",\"execEngine\":\"XRiver\",\"operationType\":\"" + method + "\",\"requestData\":" + args + (headers == null ? "" : ",\"headers\":" + headers) + "}"), "", headers == null ? null : parseObjectMethod.invoke(null, headers), true, false, 0, false, "", null, null, null, Proxy.newProxyInstance(loader, bridgeCallbackClazzArray, new InvocationHandler() {
                                     @Override
                                     public Object invoke(Object proxy, Method innerMethod, Object[] innerArgs) {
-                                        if (innerArgs.length == 1 && "sendJSONResponse".equals(innerMethod.getName())) {
+                                        if (innerArgs != null && innerArgs.length == 1 && "sendJSONResponse".equals(innerMethod.getName())) {
                                             try {
                                                 synchronized (rpcEntity) {
                                                     Object obj = innerArgs[0];

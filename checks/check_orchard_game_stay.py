@@ -43,6 +43,7 @@ sources = {
         public static String fail="", reply="{\"success\":true}", finishReply=null;
         public static List<JSONObject> calls=new ArrayList<>(); public static Map<Integer,JSONArray> pages=new HashMap<>();
         public static JSONArray deliveries=new JSONArray();
+        public static String requestString(String method,String args,int tries,int pause){return requestString(method,args);}
         public static String requestString(String method,String args){
             JSONObject body=new JSONArray(args).optJSONObject(0); assert body!=null;
             calls.add(new JSONObject().put("method",method).put("body",body));

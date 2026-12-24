@@ -83,7 +83,9 @@ public final class GoldenBeansGameCenter {
                     if (Status.hasFlagToday(skipFlag(item))) {
                         continue;
                     }
-                    if ((item.hasPendingReward() || remainingDraws > 0)
+                    // 宝箱额度已满就不再上报；自身次数已领满的游戏也推不动额度
+                    if ((quotaLimit <= 0 ? item.hasPendingReward()
+                            : remainingDraws > 0 && item.remainingRewards() > 0)
                             && GameTask.matchAppId(item.appId) != null
                             && !failed.contains(item.key())
                             && !attempted.contains(item.key() + ":" + remainingDraws)) {
@@ -106,7 +108,7 @@ public final class GoldenBeansGameCenter {
                 if (gameTask == null) {
                     continue;
                 }
-                int remaining = Math.max(candidate.remainingRewards(), remainingDraws);
+                int remaining = candidate.remainingRewards();
                 Log.goldenBeans("金豆乐园🎮游玩[" + gameTask.getTitle() + "]#目标[" + remaining + "]");
                 GoldenBeansSupport.pause(interval);
                 // 金豆乐园场景必须使用专用上报渠道 "goldenbean"，

@@ -82,7 +82,7 @@ public class StallCheck {
         static String finishTask(String id){finishes++;return new JSONObject().put("resultCode",fail?"FAIL":"SUCCESS").put("success",!fail).toString();}
         static String receiveTaskAward(String id){awards++;return "{\"success\":true,\"incAwardCount\":1}";}
     }
-    enum TaskStatus {TODO,RECEIVED}
+    enum TaskStatus {TODO,FINISHED,RECEIVED}
     static class TimeUtil {static void sleep(long ms){}}
     static class Status { static java.util.Set<String> flags=new java.util.HashSet<>(); static boolean hasFlagToday(String s){return flags.contains(s);}static void flagToday(String s){flags.add(s);}}
     static class Field<T> {T value;Field(T v){value=v;}T getValue(){return value;}}

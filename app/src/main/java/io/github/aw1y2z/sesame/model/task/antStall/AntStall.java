@@ -678,6 +678,7 @@ public class AntStall extends ModelTask {
                 }
             }
 
+            boolean doneOnce = doTaskOnce.getValue() && Status.hasFlagToday("antstall::taskOnce");
             JSONArray taskModels = jo.optJSONArray("taskModels");
             for (int i = 0; taskModels != null && i < taskModels.length(); i++) {
                 JSONObject task = taskModels.optJSONObject(i);
@@ -691,8 +692,9 @@ public class AntStall extends ModelTask {
                 String taskType = task.optString("taskType");
                 JSONObject bizInfo = MyUtils.newJSONObject(task.optString("bizInfo"));
                 String title = bizInfo.optString("title");
-                //黑名单任务跳过
-                if (AntStallTaskList.getValue().contains(title)) {
+                // 黑名单与「仅执行一次」只拦去做，已完成的照常领奖
+                if (!TaskStatus.FINISHED.name().equals(taskStatus)
+                        && (doneOnce || AntStallTaskList.getValue().contains(title))) {
                     continue;
                 }
                 
@@ -707,7 +709,7 @@ public class AntStall extends ModelTask {
             }
             //为了防止异常，新村任务只做一次
             if (doTaskOnce.getValue()) {
-                Status.flagToday("antstall::blockTask");
+                Status.flagToday("antstall::taskOnce");
             }
         }
         catch (Throwable t) {

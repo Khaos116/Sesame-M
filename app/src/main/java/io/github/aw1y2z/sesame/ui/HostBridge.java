@@ -120,6 +120,8 @@ public final class HostBridge {
         // 定向：不设包名会被同设备任意应用收到
         request.setPackage(HOST_PACKAGE);
         request.putExtra("challenge", challenge);
+        // 宿主处于「已停止」状态时，不带此标记收不到广播
+        request.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
         try {
             app.sendBroadcast(request);
         } catch (Throwable t) {
@@ -160,6 +162,7 @@ public final class HostBridge {
         intent.putExtra("userId", userId);
         intent.putExtra("model", model);
         intent.putExtra("taskAction", taskAction);
+        intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
         app.sendBroadcast(intent);
     }
 
@@ -183,6 +186,7 @@ public final class HostBridge {
             if (exec) {
                 intent.putExtra("exec", true);
             }
+            intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
             app.sendBroadcast(intent);
             return true;
         } catch (Throwable t) {

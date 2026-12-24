@@ -128,7 +128,8 @@ public class ApplicationHook extends XposedModule {
     @Getter
     private static final String modelVersion = BuildConfig.VERSION_NAME;
 
-    private static final Map<Object, Object[]> rpcHookMap = new ConcurrentHashMap<>();
+    // 键可能是本模块自己的回调 Proxy：按身份比较，避免 put/get 触发它的 hashCode()
+    private static final Map<Object, Object[]> rpcHookMap = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
 
     /**
      * 宿主前台服务的代次：{@code Service.onCreate} 每次自增。
@@ -1174,7 +1175,7 @@ public class ApplicationHook extends XposedModule {
                     if (recordArray != null) {
                         Log.debug("记录\n时间: " + recordArray[0] + "\n方法: " + recordArray[1] + "\n参数: " + recordArray[2] + "\n数据: " + recordArray[3] + "\n");
                     } else {
-                        Log.debug("删除记录ID: " + object.hashCode());
+                        Log.debug("删除记录ID: " + System.identityHashCode(object));
                     }
                 }
 

@@ -58,6 +58,51 @@ public class AntOrchardRpcCall {
         return ApplicationHook.requestString("com.alipay.antorchard.drawLottery", "[{\"lotteryScene\":\"receiveLotteryPlus\",\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD\",\"source\":\"ch_appcenter__chsub_9patch\",\"version\":\"" + VERSION + "\"}]");
     }
 
+    private static final String SUPPORT_AGRI_VERSION = "20261211.01";
+
+    private static String supportAgriArgs(String sceneCode, String source, String extra) {
+        return "[{" + extra + "\"requestType\":\"NORMAL\",\"sceneCode\":\"" + StringUtil.escapeJson(sceneCode)
+                + "\",\"source\":\"" + source + "\",\"version\":\"" + SUPPORT_AGRI_VERSION + "\"}]";
+    }
+
+    /** 农场懒加载首页：含助农活动入口 supportAgriInfo */
+    public static String orchardLazyIndex() {
+        return ApplicationHook.requestString("com.alipay.antorchard.orchardLazyIndex",
+                supportAgriArgs("ORCHARD", "ch_appcenter__chsub_9patch", ""));
+    }
+
+    /** 助农活动详情：成就档位与可刮张数 */
+    public static String querySupportAgriActivity(String periodId) {
+        return ApplicationHook.requestString("com.alipay.antorchard.querySupportAgriActivity",
+                supportAgriArgs("ORCHARD", "ch_appcenter__chsub_9patch",
+                        periodId.isEmpty() ? "" : "\"periodId\":\"" + StringUtil.escapeJson(periodId) + "\","));
+    }
+
+    public static String claimSupportAgriReward(String periodId, String stageId) {
+        return ApplicationHook.requestString("com.alipay.antorchard.claimSupportAgriReward",
+                supportAgriArgs("ORCHARD", "ch_appcenter__chsub_9patch", "\"periodId\":\"" + StringUtil.escapeJson(periodId)
+                        + "\",\"stageId\":\"" + StringUtil.escapeJson(stageId) + "\","), 1, 0);
+    }
+
+    /** 打开刮卡弹窗，返回最新 drawAsset.blance */
+    public static String enterSupportAgriDraw(String activityId, String drawScene) {
+        return ApplicationHook.requestString("com.alipay.antiepdrawprod.enterDrawActivityantorchard",
+                supportAgriArgs(drawScene, "antorchard", "\"activityId\":\"" + StringUtil.escapeJson(activityId) + "\","));
+    }
+
+    /** 批量刮卡，每批最多 5 张；消耗类请求只发一次 */
+    public static String batchDrawSupportAgri(String activityId, String drawScene, int times) {
+        return ApplicationHook.requestString("com.alipay.antiepdrawprod.batchDrawantorchard",
+                supportAgriArgs(drawScene, "antorchard", "\"activityId\":\"" + StringUtil.escapeJson(activityId)
+                        + "\",\"times\":" + times + ","), 1, 0);
+    }
+
+    /** 收取农场肥料厂的一锅肥料（庄园侧同名接口的 sceneCode 不同） */
+    public static String collectManurePot(String manurePotNO) {
+        return ApplicationHook.requestString("com.alipay.antfarm.collectManurePot",
+                "[{\"manurePotNOs\":\"" + StringUtil.escapeJson(manurePotNO) + "\",\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD\",\"source\":\"ch_appcenter__chsub_9patch\",\"version\":\"" + VERSION + "\"}]", 1, 0);
+    }
+
     public static String orchardSyncIndex() {
         return ApplicationHook.requestString("com.alipay.antorchard.orchardSyncIndex", "[{\"requestType\":\"NORMAL\",\"sceneCode\":\"ORCHARD\",\"source\":\"ch_appcenter__chsub_9patch\",\"syncIndexTypes\":\"QUERY_MAIN_ACCOUNT_INFO\",\"version\":\"" + VERSION + "\"}]");
     }
