@@ -1080,7 +1080,7 @@ public class AntOcean extends ModelTask {
             String sceneCode = task.optString("sceneCode");
             String taskType = task.optString("taskType");
             // 答题任务走独立流程
-            if (taskTitle.equals("每日任务：答题学海洋知识")) {
+            if (isOceanAnswerTask(taskType, taskTitle, bizInfo.optString("taskJumpUrl"))) {
                 if (answerQuestion()) {
                     Log.other("海洋任务🧾完成[" + taskTitle + "]");
                     return true;
@@ -1203,6 +1203,12 @@ public class AntOcean extends ModelTask {
         }
     }
 
+    /** 标题文案会变，任务类型和跳转链接里的活动标识更稳定 */
+    private static boolean isOceanAnswerTask(String taskType, String taskTitle, String jumpUrl) {
+        return taskTitle.contains("答题学海洋") || taskType.contains("ANTOCEAN_DATI_PINTU")
+                || jumpUrl.contains("ANTOCEAN_DATI_PINTU");
+    }
+
     // 海洋答题任务
     private static Boolean answerQuestion() {
         // 与海洋其它任务一致：当天成功过就不再重复请求（服务端的 answered 只作兜底）
@@ -1235,6 +1241,7 @@ public class AntOcean extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
+            if (t instanceof TaskCancelledException) throw (TaskCancelledException) t;
             Log.err(TAG, "answerQuestion err:", t);
         }
         return false;

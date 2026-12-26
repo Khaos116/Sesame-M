@@ -11,7 +11,7 @@ code = r'''
 import org.json.*;import java.util.*;import java.util.function.*;import java.util.regex.*;import java.util.concurrent.atomic.AtomicInteger;
 import io.github.aw1y2z.sesame.util.TaskCancelledException;
 public class ForestTaskPolicyCheck {
- static int totalCollected; static final String TAG="check",SLJYD_FLAG="forest::sljydReported"; static final int MAX_OPTIONAL_PLAY_ROUNDS=12;
+ static int totalCollected; static final String TAG="check",SLJYD_FLAG="forest::sljydReported",SLJYD_WAIT_FLAG="forest::sljydWaitQuota"; static final int MAX_OPTIONAL_PLAY_ROUNDS=12;
  enum TaskStatus {TODO,FINISHED,RECEIVED}
  static class Field<T> {T value;Field(T v){value=v;}T getValue(){return value;}}
  Field<Set<String>> AntForestVitalityTaskList=new Field<>(new HashSet<>());

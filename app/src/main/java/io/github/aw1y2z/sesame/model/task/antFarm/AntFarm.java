@@ -5251,22 +5251,6 @@ public class AntFarm extends ModelTask {
         }
     }
 
-    private void getSkuInfoBySpuId(String spuId) {
-        try {
-            JSONObject jo = MyUtils.newJSONObject(AntFarmRpcCall.getMallItemDetail(spuId));
-            if (!MessageUtil.checkSuccess(TAG, jo)) {
-                return;
-            }
-            if (!jo.has("spuItemInfoVo")) {
-                return;
-            }
-            JSONObject spuItemInfoVo = jo.optJSONObject("spuItemInfoVO");
-            getSkuInfoByItemInfoVO(spuItemInfoVo);
-        } catch (Throwable th) {
-            Log.err(TAG, "getSkuInfoBySpuId err:", th);
-        }
-    }
-
     private boolean getSkuInfoByItemInfoVO(JSONObject spuItem) {
         try {
             if (!(spuItem.opt("spuId") instanceof String) || spuItem.optString("spuId").isEmpty()) return false;
@@ -5337,7 +5321,8 @@ public class AntFarm extends ModelTask {
             if (BuyMallItem(spuId, skuId, skuName)) {
                 return true;
             }
-            getSkuInfoBySpuId(spuId);
+            // 兑奖失败后刷新该商品状态，下次可识别已达上限/乐币不足
+            getSkuInfoByItemInfoVO(MyUtils.newJSONObject().put("spuId", spuId));
         } catch (Throwable th) {
             Log.err(TAG, "BuyMallItem err:", th);
         }

@@ -1308,6 +1308,8 @@ final class AntForestEnergy {
     }
 
     void queryForestEnergy(String scene) {
+        String doneFlag = "Forest::medicalHealth::" + scene;
+        if (Status.hasFlagToday(doneFlag)) return;
         try {
             JSONObject jo = MyUtils.newJSONObject(AntForestRpcCall.queryForestEnergy(scene));
             if (!MessageUtil.checkResultCode(TAG, jo)) {
@@ -1322,9 +1324,7 @@ final class AntForestEnergy {
             if (ja == null) {
                 ja = new JSONArray();
             }
-            if (ja.length() > 0) {
-                harvestForestEnergy(scene, ja);
-            }
+            boolean harvested = ja.length() == 0 || harvestForestEnergy(scene, ja);
             int remainBubble = jo.optInt("remainBubble");
             for (int i = 0; i < remainBubble; i++) {
                 ja = produceForestEnergy(scene);
@@ -1333,6 +1333,8 @@ final class AntForestEnergy {
                 }
                 TimeUtil.sleep(1000);
             }
+            // 全部产出并收取成功才记当日完成，中途失败留给下一轮
+            if (harvested && jo.has("remainBubble")) Status.flagToday(doneFlag);
         } catch (Throwable th) {
             if (th instanceof TaskCancelledException) throw (TaskCancelledException) th;
             Log.err(TAG, "queryForestEnergy err:", th);

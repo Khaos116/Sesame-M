@@ -27,6 +27,8 @@ final class AntForestGame {
 
     private static final String TAG = AntForestGame.class.getSimpleName();
     private static final String SLJYD_FLAG = "forest::sljydReported";
+    /** 今日上报已受理、游戏局额度可能异步下发；未置位时不会再有新额度，不必轮询 */
+    private static final String SLJYD_WAIT_FLAG = "forest::sljydWaitQuota";
     private final AntForestV2 host;
 
     AntForestGame(AntForestV2 host) {
@@ -188,9 +190,9 @@ final class AntForestGame {
             if (!Status.hasFlagToday("EnergyRain::PlayGame")) {
                 if (!Status.hasFlagToday(SLJYD_FLAG)) {
                     checkAndDoEndGameTask();
-                    TimeUtil.sleep(10000L + (long) (Math.random() * 8000L));
+                    if (Status.hasFlagToday(SLJYD_WAIT_FLAG)) TimeUtil.sleep(10000L + (long) (Math.random() * 8000L));
                 }
-                for (int round = 0; round < 3; round++) {
+                for (int round = 0; round < 3 && Status.hasFlagToday(SLJYD_WAIT_FLAG); round++) {
                     JSONObject chance = MyUtils.newJSONObject(AntForestRpcCall.queryEnergyRainHome());
                     if (!MessageUtil.checkResultCode(TAG, chance)) break;
                     if (Boolean.TRUE.equals(chance.opt("canPlayToday"))) {
@@ -255,6 +257,7 @@ final class AntForestGame {
                 }
                 // 已确认上报受理与游戏局实际到账分开记账，避免状态延迟导致反复上报。
                 Status.flagToday(SLJYD_FLAG);
+                Status.flagToday(SLJYD_WAIT_FLAG);
                 for (int round = 0; round < 2 && !isSljydDone(after[0]); round++) {
                     TimeUtil.sleep(2000);
                     after[0] = energyRainSljydStatus(MyUtils.newJSONObject(AntForestRpcCall.queryEnergyRainEndGameList()));
