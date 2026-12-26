@@ -66,6 +66,10 @@ public final class GameTask {
         }
     }
 
+    /** 会员/乐园任务标题里的游戏名提取：玩X通过/通关... */
+    private static final java.util.regex.Pattern GAME_NAME_PATTERN =
+            java.util.regex.Pattern.compile("玩([^，。]{2,10}?)(?:通过|通关|完成|击杀|消灭|升级|招募|闯|主线|即可|得)");
+
     /** 预置映射资源路径（src/main/resources/game/ 打进 APK，Xposed 下模块 ClassLoader 可读） */
     private static final String RES_GAMES = "game/games.json";
     private static final String RES_GAME_IDS = "game/game_ids.json";
@@ -417,6 +421,7 @@ public final class GameTask {
                         return false;
                     }
                     if (game.executeSingleReport(game.getTitle(), 1, 1, ch, action, true)) {
+                        game.triggerAslkOnline();
                         return true;
                     }
                     // 仅鉴权失败时 executeSingleReport 会清空 token，非鉴权失败不重登
@@ -626,6 +631,9 @@ public final class GameTask {
             }
             if (done == 0) {
                 continue;
+            }
+            if (!finished) {
+                game.triggerAslkOnline();
             }
             if (!finished && verify != null) {
                 try {
@@ -1152,12 +1160,13 @@ public final class GameTask {
             String indexed = INDEX.get(appId);
             String name = indexed != null && !indexed.isEmpty()
                     ? indexed
-                    : title.replaceAll("^去?玩", "").trim();
+                    : extractGameNameFromTitle(title);
             abbr = HanziToPinyin.initials(name);
         }
         if (abbr.isEmpty()) {
             return null;
         }
+        // 授权码未取回时不能发探测，也不能落「缺参数」当日标记，否则当日不再重试
         String authCode = AuthCodeHelper.getAuthCode(appId);
         if (authCode == null) {
             Log.record("游戏任务⏳[" + title + "]等待授权码");
@@ -1188,7 +1197,7 @@ public final class GameTask {
         String revenue = REVENUE_INDEX.get(appId);
         for (String vendor : new String[]{"hnycgames", "cpchxapi", "dianli100", "dianwanshidai", "tanwan"}) {
             if (!probeBlindVendor(vendor, appId, channel, abbr, authCode)) {
-                            continue;
+                continue;
             }
             String action = guessAction(abbr, title);
             GameTask task = new GameTask(title, appId, "", action,
@@ -1203,6 +1212,21 @@ public final class GameTask {
         recordMissing(appId, title, revenue, abbr);
         Status.flagToday(flag);
         return null;
+    }
+
+    /** 从任务标题提取游戏名：优先「玩X通过/通关...」中的 X，否则去掉前缀与关卡/任务描述。 */
+    private static String extractGameNameFromTitle(String title) {
+        if (title == null || title.isEmpty()) {
+            return "";
+        }
+        String t = title.trim();
+        java.util.regex.Matcher m = GAME_NAME_PATTERN.matcher(t);
+        if (m.find()) {
+            return m.group(1).trim();
+        }
+        String s = t.replaceAll("^去?玩", "")
+                .replaceAll("(?:通过|通关|完成|击杀|消灭|升级|招募|闯|主线|即可|得).*$", "").trim();
+        return s.isEmpty() ? t : s;
     }
 
     /** 记录未识别游戏供人工补 per-game 参数（reportHost/path/bgid 等只在游戏加密请求内，模块现有通道取不到） */
@@ -1501,6 +1525,9 @@ public final class GameTask {
     private static GameTask tryDeriveGid(String appId, String channel, String action,
                                          String title, String authCode) {
         try {
+            if (authCode == null || authCode.isEmpty()) {
+                return null;
+            }
             String first = action.split("_")[0];
             if (first.isEmpty()) {
                 return null;
@@ -1600,6 +1627,26 @@ public final class GameTask {
         return BY_APP_ID.get(appId);
     }
 
+    /** 按任务标题匹配已收录游戏（取标题中出现的最长游戏名，避免短名误配）。 */
+    public static GameTask matchByTitle(String title) {
+        if (title == null || title.isEmpty()) {
+            return null;
+        }
+        GameTask best = null;
+        int bestLen = 0;
+        for (GameTask g : BY_APP_ID.values()) {
+            String name = g.title;
+            if (name == null || name.isEmpty() || !title.contains(name)) {
+                continue;
+            }
+            if (name.length() > bestLen) {
+                best = g;
+                bestLen = name.length();
+            }
+        }
+        return best;
+    }
+
     public String getAppId() {
         return appId;
     }
@@ -1678,15 +1725,28 @@ public final class GameTask {
      * 第一步：登录获取 Token 并缓存
      */
     private String login() {
+        String authCode = AuthCodeHelper.getAuthCode(appId);
+        String token = postAslkLogin(authCode);
+        if (token != null && !token.isEmpty()) {
+            this.cachedToken = token;
+            this.cachedTokenAt = System.currentTimeMillis();
+            // 登录是过程信息（每个游戏各自登录一次），进运行日志，不占「其他记录」
+            Log.record("登录成功✅Token已获取[" + title + "]");
+            return token;
+        }
+        return null;
+    }
+
+    /** aslk2018 登录请求：除换 token 外，玩家上线也会让厂商把已记账动作回传支付宝 */
+    private String postAslkLogin(String authCode) {
         try {
-            String authCode = AuthCodeHelper.getAuthCode(appId);
             String mark = AlipayMiniMarkHelper.getAlipayMiniMark(appId, version);
             String reqId = System.currentTimeMillis() + "_" + new Random().nextInt(350) + 1;
 
             JSONObject bodyJson = new JSONObject();
             bodyJson.put("v", version);
-            // 游戏服不校验 body 内 code，登录凭据是下方 header 的 alipayMiniMark
-            bodyJson.put("code", authCode);
+            // 登录凭据是下方 header 的 alipayMiniMark，游戏服不校验 body 内 code
+            bodyJson.put("code", authCode == null ? "" : authCode);
             bodyJson.put("pf", "zfb");
             bodyJson.put("reqId", reqId);
             bodyJson.put("gid", gid);
@@ -1734,11 +1794,7 @@ public final class GameTask {
             if (resJson.optInt("code") == 1) {
                 JSONObject data = resJson.optJSONObject("data");
                 if (data != null) {
-                    this.cachedToken = data.optString("token");
-                    this.cachedTokenAt = System.currentTimeMillis();
-                    // 登录是过程信息（每个游戏各自登录一次），进运行日志，不占「其他记录」
-                    Log.record("登录成功✅Token已获取[" + title + "]");
-                    return this.cachedToken;
+                    return data.optString("token");
                 }
             } else {
                 Log.error("登录接口⚠️报错(Code" + respCode + "):" + responseText);
@@ -1747,6 +1803,17 @@ public final class GameTask {
             Log.error("登录过程🚨抛出异常:" + e.getMessage());
         }
         return null;
+    }
+
+    /** 动作上报后补发一次上线请求，触发厂商同步已记账的动作进度到支付宝 */
+    private void triggerAslkOnline() {
+        try {
+            String token = postAslkLogin(AuthCodeHelper.getAuthCode(appId));
+            if (token != null && !token.isEmpty()) {
+                Log.i("游戏上线🔄[" + title + "]");
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 窗口内复用 Token，避免同一轮多次上报反复登录 */
@@ -1851,6 +1918,9 @@ public final class GameTask {
                     break;
                 }
             }
+        }
+        if (successfulReports > 0) {
+            triggerAslkOnline();
         }
         return successfulReports;
     }
