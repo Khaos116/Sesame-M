@@ -17,9 +17,9 @@ public class Dec26Check {
  static class MessageUtil {static boolean checkResultCode(String t,JSONObject j){return "SUCCESS".equals(j.optString("resultCode"));}static boolean checkSuccess(String t,JSONObject j){return j.optBoolean("success");}}
  static class UserIdMap {static String getMaskName(String s){return s;}static String getCurrentUid(){return "self";}}
  static class Host {Host giveEnergyRainList=this,energyHelper=this;Set<String> getValue(){return Set.of();}void finishEnergyRainFlow(){}}
- static int queries,remain,harvests;static boolean harvestOk,report;static String details;
+ static int queries,remain,harvests;static boolean harvestOk,report,cancel;static String details;
  static class AntForestRpcCall {static String queryEnergyRainHome(){queries++;return "{resultCode:'SUCCESS',canPlayToday:false}";}static String queryEnergyRainCanGrantList(){return "{}";}static String grantEnergyRainChance(String s){return "{}";}
-  static String queryForestEnergy(String s){queries++;return "{resultCode:'SUCCESS',data:{response:{energyGeneratedList:[1]"+(remain<0?"":",remainBubble:"+remain)+"}}}";}}
+  static String queryForestEnergy(String s){queries++;return "{resultCode:'SUCCESS',data:{response:{energyGeneratedList:[1]"+(remain<0?remain==-1?"":",remainBubble:null":",remainBubble:"+remain)+"}}}";}}
  static class Rain {Host host=new Host();int drainEnergyRainQuota(){return 0;}
   void checkAndDoEndGameTask(){Status.flagToday(SLJYD_FLAG);if(report)Status.flagToday(SLJYD_WAIT_FLAG);}
   @@RAIN@@
@@ -28,7 +28,7 @@ public class Dec26Check {
   @@MEDICAL@@
  }
  static class GameCenterMallItemMap {static Map<String,String> m=new HashMap<>();static void add(String a,String b){m.put(a,b);}static void save(String u){}}
- static class AntFarmRpcCall {static String getMallItemDetail(String s){assert s.equals("SPU");return details;}}
+ static class AntFarmRpcCall {static String getMallItemDetail(String s){if(cancel)throw new TaskCancelledException();assert s.equals("SPU");return details;}}
  enum ItemStatus {REACH_LIMIT,REACH_USER_HOLD_LIMIT,NO_ENOUGH_POINT;String nickName(){return name();}}
  static class AntFarm {static class ItemStatus {static Dec26Check.ItemStatus REACH_LIMIT=Dec26Check.ItemStatus.REACH_LIMIT;static Dec26Check.ItemStatus valueOf(String s){return Dec26Check.ItemStatus.valueOf(s);}}}
  static class Mall {Map<String,JSONObject> skuInfo=new HashMap<>();int buys;void getAllSkuInfo(){}
@@ -44,10 +44,12 @@ public class Dec26Check {
   rain(true,false,false,1);rain(false,false,false,1);rain(false,false,true,4);rain(true,true,false,4);
   Medical m=new Medical();Status.flags.clear();queries=harvests=0;remain=2;harvestOk=true;m.queryForestEnergy("FEEDS");m.queryForestEnergy("FEEDS");
   assert queries==1&&harvests==3:"completed scene must not be queried again";m.queryForestEnergy("BILL");assert queries==2:"scenes are independent";
-  for(int r:new int[]{2,0,-1}){Status.flags.clear();remain=r;harvestOk=r<0;m.queryForestEnergy("FEEDS");assert Status.flags.isEmpty():"failed or incomplete round must stay retryable";}
+  for(int r:new int[]{2,0,-1,-2}){Status.flags.clear();remain=r;harvestOk=r<0;m.queryForestEnergy("FEEDS");assert Status.flags.isEmpty():"failed or incomplete round must stay retryable";}
   Mall mall=new Mall();mall.skuInfo.put("K",new JSONObject("{skuId:'K',spuId:'SPU',skuName:'n',itemStatusList:[]}"));
   details="{success:true,mallItemDetail:{mallSubItemDetailList:[{skuId:'K',skuName:'n',itemStatusList:['REACH_LIMIT']}]}}";
   assert !mall.BuyMallItem("K")&&!mall.BuyMallItem("K")&&mall.buys==1:"failed purchase must refresh sku state";assert Status.hasFlagToday("farm::buyLimit::K");
+  cancel=true;mall.skuInfo.put("K",new JSONObject("{skuId:'K',spuId:'SPU',itemStatusList:[]}"));
+  try{mall.BuyMallItem("K");throw new AssertionError("mall refresh swallowed cancellation");}catch(TaskCancelledException expected){}
   System.out.println("PASS ocean quiz match, no idle rain wait, medical energy once per completed day, mall state refresh");
  }
 }
@@ -61,6 +63,9 @@ for key, value in {
     "OCEAN": method("model/task/antOcean/AntOcean.java", "    private static boolean isOceanAnswerTask("),
 }.items():
     code = code.replace("@@" + key + "@@", value)
+for signature in ("private void gameCenterBuyMallItem()", "private JSONArray getGameCenterMallItemList(", "private boolean getAllSkuInfo()",
+                  "public static Boolean BuyMallItem(String spuId, String skuId, String skuName)", "private static Boolean BuyMallItem(String spuId, String skuId)"):
+    assert "instanceof TaskCancelledException) throw" in method(farm, "    " + signature), signature
 assert "Status.flagToday(SLJYD_WAIT_FLAG)" in method("model/task/antForest/AntForestGame.java", "    public static void checkAndDoEndGameTask(")
 # 明确不接入：小游戏厂商动作伪造上报、授权码落盘
 for absent in ("util/GameVendorReporter.java", "hook/AuthCodeBridge.java", "model/task/antMember/BaseAntMember.java"):

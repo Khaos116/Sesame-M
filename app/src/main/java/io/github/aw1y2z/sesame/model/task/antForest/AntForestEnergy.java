@@ -1334,7 +1334,7 @@ final class AntForestEnergy {
                 TimeUtil.sleep(1000);
             }
             // 全部产出并收取成功才记当日完成，中途失败留给下一轮
-            if (harvested && jo.has("remainBubble")) Status.flagToday(doneFlag);
+            if (harvested && jo.opt("remainBubble") instanceof Number) Status.flagToday(doneFlag);
         } catch (Throwable th) {
             if (th instanceof TaskCancelledException) throw (TaskCancelledException) th;
             Log.err(TAG, "queryForestEnergy err:", th);

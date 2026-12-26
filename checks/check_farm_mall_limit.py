@@ -49,7 +49,7 @@ class GameCenterMallItemMap {
     static Map<String, String> getMap() { return map; }
 }
 
-public class MallLimitCheck {
+public class MallLimitCheck { static class TaskCancelledException extends RuntimeException {}
     static final int BIG_EATER_DAILY_LIMIT_PROBE = 5;
     Map<String, Integer> configured = new LinkedHashMap<>();
     Map<String, JSONObject> skuInfo = new HashMap<>();

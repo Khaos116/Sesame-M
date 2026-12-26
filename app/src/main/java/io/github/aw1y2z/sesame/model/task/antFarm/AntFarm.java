@@ -5183,6 +5183,7 @@ public class AntFarm extends ModelTask {
             }
             queryOptionalPlay();
         } catch (Throwable t) {
+            if (t instanceof TaskCancelledException) throw (TaskCancelledException) t;
             Log.err(TAG, "gameCenterBuyMallItem err:", t);
         }
     }
@@ -5221,6 +5222,7 @@ public class AntFarm extends ModelTask {
                 mallItemSimpleList = jo.optJSONArray("mallItemSimpleList");
             }
         } catch (Throwable th) {
+            if (th instanceof TaskCancelledException) throw (TaskCancelledException) th;
             Log.err(TAG, "getGameCenterMallItemList err:", th);
         }
         return mallItemSimpleList;
@@ -5246,6 +5248,7 @@ public class AntFarm extends ModelTask {
             }
             return got;
         } catch (Throwable th) {
+            if (th instanceof TaskCancelledException) throw (TaskCancelledException) th;
             Log.err(TAG, "getAllSkuInfo err:", th);
             return false;
         }
@@ -5287,6 +5290,7 @@ public class AntFarm extends ModelTask {
             GameCenterMallItemMap.save(UserIdMap.getCurrentUid());
             return got;
         } catch (Throwable th) {
+            if (th instanceof TaskCancelledException) throw (TaskCancelledException) th;
             Log.err(TAG, "getSkuInfoByItemInfoVO err:", th);
         }
         return false;
@@ -5324,6 +5328,7 @@ public class AntFarm extends ModelTask {
             // 兑奖失败后刷新该商品状态，下次可识别已达上限/乐币不足
             getSkuInfoByItemInfoVO(MyUtils.newJSONObject().put("spuId", spuId));
         } catch (Throwable th) {
+            if (th instanceof TaskCancelledException) throw (TaskCancelledException) th;
             Log.err(TAG, "BuyMallItem err:", th);
         }
         return false;
@@ -5342,6 +5347,7 @@ public class AntFarm extends ModelTask {
                 return false;
             }
         } catch (Throwable th) {
+            if (th instanceof TaskCancelledException) throw (TaskCancelledException) th;
             Log.err(TAG, "BuyMallItem err:", th);
         }
         return false;
@@ -5359,6 +5365,7 @@ public class AntFarm extends ModelTask {
             }
             return MessageUtil.checkResultCode(TAG, jo);
         } catch (Throwable th) {
+            if (th instanceof TaskCancelledException) throw (TaskCancelledException) th;
             Log.err(TAG, "BuyMallItem err:", th);
         }
         return false;
