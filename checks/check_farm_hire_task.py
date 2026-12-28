@@ -33,6 +33,7 @@ public class HireTaskCheck {
  static class AntFarmRpcCall{static String rankingList(int n){return "{\"memo\":\"SUCCESS\",\"rankingList\":[{\"userId\":\"rank\",\"actionTypeList\":[\"can_hire_action\"]}]}";}
   @@RPC@@
  }
+ static final int FARM_NPC_AUTO=5;Field farmNpcType=new Field();boolean npcTakesSlot;int npcRuns;void manageFarmNpc(){npcRuns++;if(npcTakesSlot)animals=new Animal[animals.length+1];}
  @@METHODS@@
  static HireTaskCheck run(int present,int need,int type,String... list){needed=need;reject=false;hires.clear();ranking.clear();HireTaskCheck f=new HireTaskCheck();f.animals=new Animal[present];f.hireAnimalType.n=type;f.hireAnimalList.v.addAll(List.of(list));return f;}
  static String who(int i){return hires.get(i).getString("friendUserId");}
@@ -45,13 +46,16 @@ public class HireTaskCheck {
   f=run(1,1,2,"best");f.hireAnimal();assert who(0).equals("low"):"excluded friend must not be hired";
   f=run(1,1,1,"rank");reject=true;f.hireAnimal();assert hires.size()==1&&ranking.size()==1:"rejected task hire is not repeated";
   f=run(3,1,1);f.hireAnimal();assert hires.isEmpty();
+  f=run(2,1,1,"rank");f.farmNpcType.n=5;f.npcTakesSlot=true;f.refillHireSlot();assert f.npcRuns==1&&hires.isEmpty()&&ranking.isEmpty():"special chicken gets the freed slot first";
+  f=run(2,1,1,"rank");f.farmNpcType.n=5;f.refillHireSlot();assert hires.size()==1:"task uses the slot when no special chicken is hired";
+  f=run(2,1,1);f.refillHireSlot();assert f.npcRuns==0&&hires.size()==1:"explicit choice unchanged";
   f=run(1,1,1);TimeUtil.cancel=true;try{f.hireAnimal();throw new AssertionError("cancel swallowed");}catch(TaskCancelledException e){}assert hires.isEmpty();
   System.out.println("PASS hire task candidates first, remaining slots from ranking, exclusions, rejection, no chat card and cancellation");
  }
 }
 '''
 code = code.replace("@@RPC@@", "\n".join(method(rpc, "public static String " + s) for s in ("hireAnimalTaskList(", "hireAnimalFromTaskList(")))
-code = code.replace("@@METHODS@@", "\n".join(method(farm, s) for s in ("private int hireFromFarmTask(", "private void hireAnimal()", "private static boolean farmFeatureOk(")))
+code = code.replace("@@METHODS@@", "\n".join(method(farm, s) for s in ("private int hireFromFarmTask(", "private void hireAnimal()", "private void refillHireSlot()", "private static boolean farmFeatureOk(")))
 cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1/org.json/json"
 jar = next(p for p in cache.glob("*/*/json-*.jar") if not p.name.endswith(("-sources.jar", "-javadoc.jar")))
 with tempfile.TemporaryDirectory(prefix="sesame-hire-task-") as tmp:

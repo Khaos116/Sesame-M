@@ -6724,6 +6724,12 @@ public class AntFarm extends ModelTask {
         }
     }
 
+    /** 好友打工鸡到期后补位：自动模式先让特殊小鸡挑，免得空位被好友占掉、下一轮又要遣返。 */
+    private void refillHireSlot() {
+        if (farmNpcType.getValue() == FARM_NPC_AUTO) manageFarmNpc();
+        hireAnimal();
+    }
+
     private void autoHireAnimal() {
         try {
             syncAnimalStatus(ownerFarmId);
@@ -6734,7 +6740,7 @@ public class AntFarm extends ModelTask {
                 String taskId = "HIRE|" + animal.animalId;
                 if (!hasChildTask(taskId)) {
                     long beHiredEndTime = animal.beHiredEndTime;
-                    addChildTask(new ChildModelTask(taskId, "HIRE", this::hireAnimal, beHiredEndTime));
+                    addChildTask(new ChildModelTask(taskId, "HIRE", this::refillHireSlot, beHiredEndTime));
                     Log.record("添加蹲点雇佣👷在[" + TimeUtil.getCommonDate(beHiredEndTime) + "]执行");
                 }
             }
