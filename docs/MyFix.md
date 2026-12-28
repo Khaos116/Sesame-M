@@ -1,6 +1,6 @@
 # MyFix：合并 fork 代码到本地的规则与背景
 
-本页只放长期规则和背景资料，**不记录变更日志**；每次合并/修复/新增的记录一律写进 [CHANGELOG.md](../CHANGELOG.md)。新增功能、修复及代码对照主要参考 AG（`E:\Work\Sesame-AG`）和 XU（`E:\Work\Xu`）；GR2026（`E:\Work\Gr\Sesame-GR2026`）是旧版本，基本不再更新，仅按需作历史对照。背景资料（GR2026 `MyUtils.java` 的完整拆解）放在文末「附录」，供历史合并对照。
+本页只放长期规则和背景资料，**不记录变更日志**；每次合并/修复/新增的记录一律写进 [CHANGELOG.md](../CHANGELOG.md)。新增功能、修复及代码对照主要参考 AG（`E:\Work\Sesame-AG`）、XU（`E:\Work\Xu`）和 VoltX-Next（`E:\Work\VoltX-Next`）；GR2026（`E:\Work\Gr\Sesame-GR2026`）是旧版本，基本不再更新，仅按需作历史对照。背景资料（GR2026 `MyUtils.java` 的完整拆解）放在文末「附录」，供历史合并对照。
 
 本机日志目录约定：用户所说的“TG目录”固定指 `C:\Users\USER\Downloads\Telegram Desktop`，运行日志和抓包日志默认到这里按文件名查找。
 
