@@ -6626,7 +6626,8 @@ public class AntFarm extends ModelTask {
                     return hired;
                 }
                 if (!"TODO".equals(list.optString("hireTaskStatus"))) return hired;
-                if (list.optInt("foodStock", foodStock) < list.optInt("hireAnimalEachCost", HIRE_ONE_ANIMAL)) {
+                foodStock = list.optInt("foodStock", foodStock);
+                if (foodStock < list.optInt("hireAnimalEachCost", HIRE_ONE_ANIMAL)) {
                     Log.record("雇佣小鸡任务：饲料不足，暂不雇佣");
                     return hired;
                 }
