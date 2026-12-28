@@ -591,6 +591,20 @@ public class AntFarmRpcCall {
         return ApplicationHook.requestString("com.alipay.antfarm.receiveFarmTaskAward", "[{\"awardType\":\"" + awardType + "\",\"requestType\":\"RPC\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"taskId\":\"" + taskId + "\",\"taskSceneCode\":\"" + taskSceneCode + "\"}]");
     }
     */
+    /** 「雇佣小鸡拿饲料」任务的服务端候选；和好友排行榜不是同一批，雇排行榜的好友不会推进该任务。 */
+    public static String hireAnimalTaskList() throws JSONException {
+        return ApplicationHook.requestString("com.alipay.antfarm.hireAnimalTaskList", new JSONArray().put(MyUtils.newJSONObject()
+                .put("requestType", "NORMAL").put("sceneCode", "ANTFARMWORKSHOP").put("source", "H5")).toString());
+    }
+
+    /** 雇佣任务候选。不给好友发聊天卡片（sendCardChat），也就不申请双倍奖励。 */
+    public static String hireAnimalFromTaskList(String friendUserId) throws JSONException {
+        return ApplicationHook.requestString("com.alipay.antfarm.hireAnimal", new JSONArray().put(MyUtils.newJSONObject()
+                .put("friendUserId", friendUserId).put("hireActionType", "HIRE_IN_FRIEND_FARM").put("isDoubleReward", false)
+                .put("isFromHireTaskList", true).put("requestType", "NORMAL").put("sceneCode", "ANTFARMWORKSHOP")
+                .put("sendCardChat", false).put("source", "H5")).toString());
+    }
+
     public static String hireAnimal(String farmId, String animalId) {
         return ApplicationHook.requestString("com.alipay.antfarm.hireAnimal", "[{\"friendFarmId\":\"" + farmId + "\"," + "\"hireActionType\":\"HIRE_IN_FRIEND_FARM\",\"hireAnimalId\":\"" + animalId + "\",\"requestType" + "\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"sendCardChat\":false," + "\"source" + "\":\"H5\",\"version\":\"" + VERSION + "\"}]");
     }

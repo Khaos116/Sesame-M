@@ -6597,6 +6597,62 @@ public class AntFarm extends ModelTask {
     }
 
     /* 雇佣好友小鸡 */
+    /**
+     * 「雇佣小鸡拿饲料」任务待完成时，先雇服务端给出的候选，否则任务不会推进。
+     * 候选由服务端限定，不受「雇佣已选好友」名单限制；「雇佣未选好友」里排除的好友仍不雇。
+     *
+     * @return 本次雇到的数量
+     */
+    private int hireFromFarmTask(int slots) {
+        int hired = 0;
+        try {
+            Set<String> tried = new HashSet<>();
+            while (hired < slots) {
+                TimeUtil.sleep(0);
+                JSONObject list = MyUtils.newJSONObject(AntFarmRpcCall.hireAnimalTaskList());
+                if (!farmFeatureOk(list)) {
+                    Log.record("雇佣小鸡任务：候选查询未确认，改走普通雇佣；" + RpcRequestGuard.errorMessage(list));
+                    return hired;
+                }
+                if (!"TODO".equals(list.optString("hireTaskStatus"))) return hired;
+                if (list.optInt("foodStock", foodStock) < list.optInt("hireAnimalEachCost", HIRE_ONE_ANIMAL)) {
+                    Log.record("雇佣小鸡任务：饲料不足，暂不雇佣");
+                    return hired;
+                }
+                JSONArray candidates = list.optJSONArray("hireTaskList");
+                JSONObject best = null;
+                for (int i = 0; candidates != null && i < candidates.length(); i++) {
+                    JSONObject candidate = candidates.optJSONObject(i);
+                    if (candidate == null || candidate.optBoolean("inCurrentFarm", true)
+                            || !"HIRE_IN_FRIEND_FARM".equals(candidate.optString("hireActionType"))) continue;
+                    String friendId = candidate.optString("friendId");
+                    if (friendId.isEmpty() || friendId.equals(UserIdMap.getCurrentUid()) || tried.contains(friendId)
+                            || hireAnimalType.getValue() == HireAnimalType.NOT_HIRE && hireAnimalList.getValue().contains(friendId)) continue;
+                    if (best == null || candidate.optInt("rewardFoodNum") > best.optInt("rewardFoodNum")) best = candidate;
+                }
+                if (best == null) {
+                    Log.record("雇佣小鸡任务：服务端当前没有可雇佣的候选");
+                    return hired;
+                }
+                String friendId = best.optString("friendId");
+                tried.add(friendId);
+                JSONObject result = MyUtils.newJSONObject(AntFarmRpcCall.hireAnimalFromTaskList(friendId));
+                if (!farmFeatureOk(result)) {
+                    Log.record("雇佣小鸡任务：雇佣未确认，本轮不再重试；" + RpcRequestGuard.errorMessage(result));
+                    return hired;
+                }
+                hired++;
+                foodStock = result.optInt("foodStock", Math.max(0, foodStock - result.optInt("reduceFoodNum")));
+                Log.farm("雇佣小鸡任务👷雇佣[" + UserIdMap.getMaskName(friendId) + "]#消耗[" + result.optInt("reduceFoodNum") + "g饲料]");
+                autoFeedAnimal();
+            }
+        } catch (TaskCancelledException e) { throw e;
+        } catch (Throwable t) {
+            Log.err(TAG, "hireFromFarmTask err:", t);
+        }
+        return hired;
+    }
+
     private void hireAnimal() {
         try {
             syncAnimalStatus(ownerFarmId);
@@ -6610,6 +6666,10 @@ public class AntFarm extends ModelTask {
             Log.farm("雇佣小鸡👷[当前可雇佣小鸡数量:" + count + "只]");
             if (foodStock < 50) {
                 Log.record("饲料不足，暂不雇佣");
+                return;
+            }
+            count -= hireFromFarmTask(count);
+            if (count <= 0) {
                 return;
             }
 
@@ -6654,6 +6714,7 @@ public class AntFarm extends ModelTask {
             if (count > 0) {
                 Log.farm("没有足够的小鸡可以雇佣");
             }
+        } catch (TaskCancelledException e) { throw e;
         } catch (Throwable t) {
             Log.err(TAG, "hireAnimal err:", t);
         } finally {
