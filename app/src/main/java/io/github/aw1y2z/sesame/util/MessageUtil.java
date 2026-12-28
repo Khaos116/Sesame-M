@@ -37,7 +37,7 @@ public class MessageUtil {
     public static JSONObject newJSONObject(String str) {
         try {
             JSONObject result = MyUtils.newJSONObject(str);
-            return result.length() == 0 && (str == null || !str.trim().matches("\\{\\s*}")) ? null : result;
+            return result.length() == 0 && (str == null || !str.trim().matches("\\{\\s*\\}")) ? null : result;
         } catch (Throwable t) {
             Log.err(TAG, "newJSONObject err:", t);
         }

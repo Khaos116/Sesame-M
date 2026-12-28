@@ -26,6 +26,7 @@ public class NpcCheck {
     static class System { static long now=1791676800000L; static long currentTimeMillis(){return now;} static final java.io.PrintStream out=java.lang.System.out; }
     static final String TAG="check", VERSION="1.8.2302070202.46";
     @@CONFIG@@
+    static final int FARM_NPC_AUTO=5;private void manageAutoNpc(){throw new AssertionError("explicit choice entered auto flow");}
     String ownerFarmId="self";
     static class Animal {String animalId,subAnimalType;Animal(String id,String type){animalId=id;subAnimalType=type;}}
     Animal[] animals;
@@ -127,7 +128,7 @@ public class NpcCheck {
     static JSONObject task(String id,String status){return new JSONObject().put("taskId",id).put("taskStatus",status).put("bizKey","server_key").put("title",id).put("awardType","TAOJINBI");}
     static void taskPages(JSONObject[]... pages){for(JSONObject[] page:pages)ApplicationHook.tasks.add(new JSONObject().put("memo","SUCCESS").put("farmTaskList",new JSONArray(Arrays.asList(page))).toString());}
     static void taoChecks(NpcCheck f) throws Exception {
-        assert FARM_NPC_NAMES.length==5&&FARM_NPC_NAMES[1].equals("黄金鸡")&&FARM_NPC_NAMES[3].equals("芝麻大表鸽")&&FARM_NPC_NAMES[4].equals("淘金币小鸡");
+        assert FARM_NPC_NAMES.length==6&&FARM_NPC_AUTO==5&&FARM_NPC_IDS.length==5&&FARM_NPC_NAMES[1].equals("黄金鸡")&&FARM_NPC_NAMES[3].equals("芝麻大表鸽")&&FARM_NPC_NAMES[4].equals("淘金币小鸡");
         JSONObject tao=animal(FARM_NPC_IDS[4],"NPC",10,false);
         String visit=new JSONObject().put("memo","SUCCESS").put("npcVisitAnimal",new JSONObject().put("animalId",FARM_NPC_IDS[4])).toString();
         reset(f,state(),state(tao));f.farmNpcType.n=4;ApplicationHook.actions.add(visit);ack(3);f.manageFarmNpc();
@@ -284,7 +285,7 @@ code = code.replace("@@CONFIG@@", config.replace("private ", ""))
 code = code.replace("@@METHODS@@", "\n".join(method(farm, name) for name in (
     "private static boolean farmFeatureOk(", "private static void expireUnboundPigeonReceipt(","private static void logPigeonOnce(","private static boolean restoreSkippedNpcAction(", "private JSONObject queryNpcFarm(",
     "private static double npcRewardValue(", "private static JSONObject findFarmNpc(",
-    "private static int npcOccupiedSlots(", "private static long npcTaskNumber(", "private static boolean canRenewFarmNpc(","private static boolean beginFarmNpcDay(", "private void manageFarmNpc(","private boolean prepareTaojinbiHire(","private JSONArray queryTaojinbiNpcTasks(","private void runTaojinbiNpcTasks(")))
+    "private static int npcOccupiedSlots(", "private static long npcTaskNumber(", "private static boolean canRenewFarmNpc(","private static boolean beginFarmNpcDay(", "private void manageFarmNpc()", "private void manageFarmNpc(int type)","private boolean prepareTaojinbiHire(","private JSONArray queryTaojinbiNpcTasks(","private void runTaojinbiNpcTasks(")))
 code = code.replace("@@RPC@@", "\n".join(method(rpc, "public static String " + name + "(") for name in (
     "queryNpcFarm", "hireNpcAnimal", "sendBackNpcAnimal", "npcVisitAnimal", "npcVisitAnimalReport", "listNpcFarmTasks", "receiveNpcFarmAward", "doNpcFarmTask")))
 code = code.replace("static int normalSends;", method(rpc, "public static String sendBackNpcAnimal(String animalId, String currentFarmId, String masterFarmId, String source)") + "\nstatic int normalSends;")

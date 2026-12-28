@@ -121,7 +121,7 @@ public class UpstreamFarmCheck {
   @@FOOD@@
   @@NUMBER@@
  }
- static class Npc {
+ static class Npc { static final int FARM_NPC_AUTO=5;
   static final String TAG="npc";String ownerFarmId="farm";int type=1;Field<Integer> farmNpcType=new Field<>(1);
   static final String[] FARM_NPC_NAMES={"off","gold","farm"},FARM_NPC_IDS={"","goldId","farmId"};
   static class Animal {String subAnimalType="NPC",animalId="goldId";}

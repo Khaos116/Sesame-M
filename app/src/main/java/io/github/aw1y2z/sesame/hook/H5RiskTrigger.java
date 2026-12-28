@@ -46,8 +46,11 @@ final class H5RiskTrigger {
             XHelpers.findAndHookMethod(webView, "loadUrl", String.class, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    inspect(label + ".loadUrl", param.args != null && param.args.length > 0
-                            ? String.valueOf(param.args[0]) : "");
+                    String url = param.args != null && param.args.length > 0 ? String.valueOf(param.args[0]) : "";
+                    inspect(label + ".loadUrl", url);
+                    if (isRiskUrl(url)) {
+                        CaptchaWindowGuard.onRiskPage(param.thisObject);
+                    }
                 }
             });
             return 1;

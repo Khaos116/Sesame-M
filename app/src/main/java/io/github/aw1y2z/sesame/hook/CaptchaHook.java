@@ -101,6 +101,9 @@ public class CaptchaHook {
                         return;
                     }
                     CaptchaTriggerStats.recordDialogText(dialogObject.getClass().getSimpleName(), text);
+                    if (CaptchaWindowGuard.onDialogShown(dialog)) {
+                        return;
+                    }
                     PuzzleCaptchaSolver.arm("CaptchaDialog.show()", dialog);
                 }
             });

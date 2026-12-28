@@ -211,7 +211,12 @@ public class AntFarm extends ModelTask {
     private ChoiceModelField hireAnimalType;
     private SelectModelField hireAnimalList;
     private ChoiceModelField farmNpcType;
-    private static final String[] FARM_NPC_NAMES = {"关闭", "黄金鸡", "农场小鸡", "芝麻大表鸽", "淘金币小鸡"};
+    private static final String[] FARM_NPC_NAMES = {"关闭", "黄金鸡", "农场小鸡", "芝麻大表鸽", "淘金币小鸡", "自动（哪个能用雇哪个）"};
+    /** 自动模式：下标接在具体小鸡之后，没有对应的 FARM_NPC_IDS */
+    private static final int FARM_NPC_AUTO = 5;
+    private static final int[] FARM_NPC_AUTO_ORDER = {1, 2, 4, 3};
+    /** 被服务端拒绝过的小鸡，这段时间内不再为它遣返好友；有空位时仍每天试一次 */
+    private static final long FARM_NPC_REJECT_MS = 7 * 86400000L;
     private static final String[] FARM_NPC_IDS = {"", "20250725105101013088000000000004", "20250613105101013088000000000002", "20250901105101013088000000000006", "202609201051013088000000000018"};
     private static final String[] FARM_NPC_SOURCES = {"", "licaixiaoji_2025_1", "feiliaoji_202507", "zhimaxiaoji_lianjin", "H5"};
     private static final String PIGEON_TEMPLATE = "hjwf_myzy_gyxj_erfang";
@@ -5899,10 +5904,90 @@ public class AntFarm extends ModelTask {
     }
 
     private void manageFarmNpc() {
+        if (farmNpcType.getValue() == FARM_NPC_AUTO) manageAutoNpc();
+        else manageFarmNpc(farmNpcType.getValue());
+    }
+
+    /** 自动模式：在场的特殊小鸡照常打理；没有时逐个试雇，名额满则先遣返一只好友打工鸡。 */
+    private void manageAutoNpc() {
+        try {
+            if (ownerFarmId == null || ownerFarmId.isEmpty()) { Log.record("NPC小鸡：庄园尚未就绪，跳过"); return; }
+            JSONObject farm = queryNpcFarm();
+            if (farm == null) { Log.record("NPC小鸡：庄园/名额状态不明，跳过"); return; }
+            int present = presentNpcType(farm.optJSONArray("animals"));
+            if (present < 0) { Log.record("特殊小鸡保护：在场的是未识别的特殊小鸡，保留"); return; }
+            if (present > 0) {
+                manageFarmNpc(present);
+                farm = queryNpcFarm();
+            } else if (!RuntimeInfo.getInstance().getString(PIGEON_RECEIPT_KEY).isEmpty()) {
+                collectPigeonReceipt();
+            }
+            for (int type : FARM_NPC_AUTO_ORDER) {
+                TimeUtil.sleep(0);
+                if (farm == null || presentNpcType(farm.optJSONArray("animals")) != 0
+                        || Status.hasFlagToday("farm::npcActionUnconfirmed")) return;
+                String tried = "farm::npcAutoTried::" + type;
+                if (Status.hasFlagToday(tried)) continue;
+                if (npcOccupiedSlots(farm.optJSONArray("animals")) >= 2) {
+                    if (npcRecentlyRejected(type)) continue;
+                    if (type == 3 && queryPigeonAlchemyTask() == null) continue;
+                    if (!sendBackFriendWorker(farm.optJSONArray("animals"))) return;
+                }
+                Status.flagToday(tried);
+                manageFarmNpc(type);
+                farm = queryNpcFarm();
+            }
+        } catch (TaskCancelledException e) { throw e;
+        } catch (Throwable t) { Log.err(TAG, "manageAutoNpc", t); }
+    }
+
+    /** @return 在场特殊小鸡的类型下标；0 = 没有，-1 = 有但不认识 */
+    private static int presentNpcType(JSONArray list) {
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject animal = list.optJSONObject(i);
+            if (animal != null && "NPC".equals(animal.optString("subAnimalType")))
+                return Arrays.asList(FARM_NPC_IDS).indexOf(animal.optString("animalId"));
+        }
+        return 0;
+    }
+
+    private static boolean npcRecentlyRejected(int type) {
+        try {
+            long at = Long.parseLong(RuntimeInfo.getInstance().getString("farm::npcRejectedAt::" + type));
+            return System.currentTimeMillis() - at < FARM_NPC_REJECT_MS;
+        } catch (NumberFormatException e) { return false; }
+    }
+
+    /** 给特殊小鸡腾位：遣返最快到期的一只好友打工鸡，每天最多一只，回查离场才算成功。 */
+    private boolean sendBackFriendWorker(JSONArray list) throws JSONException {
+        String flag = "farm::npcAutoSentBack";
+        if (Status.hasFlagToday(flag)) { Log.record("NPC小鸡：今日已为特殊小鸡遣返过好友，不再遣返"); return false; }
+        JSONObject worker = null;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject animal = list.optJSONObject(i);
+            if (animal == null || !"WORK".equals(animal.optString("subAnimalType"))
+                    || Arrays.asList(FARM_NPC_IDS).contains(animal.optString("animalId"))
+                    || !(animal.opt("masterFarmId") instanceof String) || animal.optString("masterFarmId").isEmpty()) continue;
+            if (worker == null || npcTaskNumber(animal, "beHiredEndTime") < npcTaskNumber(worker, "beHiredEndTime")) worker = animal;
+        }
+        if (worker == null) { Log.record("NPC小鸡：没有可遣返的好友打工鸡，保留现状"); return false; }
+        TimeUtil.sleep(0);
+        Status.flagToday(flag);
+        String id = worker.optString("animalId"), master = worker.optString("masterFarmId");
+        JSONObject sent = MyUtils.newJSONObject(AntFarmRpcCall.sendBackAnimal("NORMAL", id, ownerFarmId, master));
+        if ("RPC_SKIPPED".equals(sent.optString("error"))) { Status.clearFlag(flag); return false; }
+        JSONObject after = queryNpcFarm();
+        if (after == null || npcOccupiedSlots(after.optJSONArray("animals")) >= 2) {
+            Log.record("NPC小鸡：遣返好友打工鸡未确认，今日不再遣返；" + RpcRequestGuard.errorMessage(sent)); return false;
+        }
+        Log.farm("NPC小鸡🤖[遣返好友" + UserIdMap.getMaskName(AntFarmRpcCall.farmId2UserId(master)) + "的小鸡，为特殊小鸡腾位]");
+        return true;
+    }
+
+    private void manageFarmNpc(int type) {
         try {
             TimeUtil.sleep(0);
             expireUnboundPigeonReceipt();
-            int type = farmNpcType.getValue();
             if (type == 3) { manageZhimaPigeon(); return; }
             if (!RuntimeInfo.getInstance().getString(PIGEON_RECEIPT_KEY).isEmpty()) collectPigeonReceipt();
             if (type <= 0 || type >= FARM_NPC_IDS.length) return;
@@ -5984,6 +6069,13 @@ public class AntFarm extends ModelTask {
                     if (farmFeatureOk(report)) Log.record("淘金币小鸡：雇佣到场及HIRE上报已确认");
                     else Log.record("淘金币小鸡：雇佣到场已确认，HIRE上报未确认，保留小鸡；" + RpcRequestGuard.errorMessage(report));
                 }
+            } else if (farmNpcType.getValue() == FARM_NPC_AUTO && !farmFeatureOk(hired) && (hired.has("resultCode") || hired.has("memo"))
+                    && after != null && findFarmNpc(after.optJSONArray("animals"), targetId) == null) {
+                // 服务端明确拒绝且回查不在场：这只当前不可用，放行下一只
+                Status.clearFlag(pending);
+                Status.flagToday("farm::npcAutoTried::" + type);
+                RuntimeInfo.getInstance().putVerified("farm::npcRejectedAt::" + type, String.valueOf(System.currentTimeMillis()));
+                Log.record("NPC小鸡：" + name + "当前不可雇佣，改试其他特殊小鸡；" + RpcRequestGuard.errorMessage(hired));
             } else Log.record("NPC小鸡：雇佣到场未确认，保留当日保护标记，" + RpcRequestGuard.errorMessage(hired));
         } catch (TaskCancelledException e) { throw e;
         } catch (Throwable t) { Log.err(TAG, "manageFarmNpc", t); }
@@ -6033,7 +6125,7 @@ public class AntFarm extends ModelTask {
     private void runOrdinaryNpcTasks() {
         try {
             if (ownerFarmId == null || ownerFarmId.isEmpty()) return;
-            boolean selected = farmNpcType.getValue() == 1 || farmNpcType.getValue() == 2;
+            boolean selected = farmNpcType.getValue() == 1 || farmNpcType.getValue() == 2 || farmNpcType.getValue() == FARM_NPC_AUTO;
             if (!selected && (animals == null || Arrays.stream(animals).noneMatch(
                     a -> a != null && "NPC".equals(a.subAnimalType)
                             && (FARM_NPC_IDS[1].equals(a.animalId) || FARM_NPC_IDS[2].equals(a.animalId))))) return;
@@ -6114,7 +6206,7 @@ public class AntFarm extends ModelTask {
         try {
             if (ownerFarmId == null || ownerFarmId.isEmpty()) return;
             String animalId = FARM_NPC_IDS[4];
-            if (farmNpcType.getValue() != 4 && animals != null && Arrays.stream(animals).noneMatch(
+            if (farmNpcType.getValue() != 4 && farmNpcType.getValue() != FARM_NPC_AUTO && animals != null && Arrays.stream(animals).noneMatch(
                     a -> a != null && "NPC".equals(a.subAnimalType) && animalId.equals(a.animalId))) return;
             JSONObject farm = queryNpcFarm();
             if (farm == null) { Log.record("淘金币小鸡：任务前未确认庄园状态，未查询专属任务"); return; }

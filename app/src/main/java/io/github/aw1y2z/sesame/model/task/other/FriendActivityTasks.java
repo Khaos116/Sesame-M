@@ -193,7 +193,7 @@ final class FriendActivityTasks {
         sj.current();
         String raw = RuntimeInfo.getInstance().getString(QUEUE);
         JSONObject queue = MyUtils.newJSONObject(raw);
-        if (!raw.isEmpty() && queue.length() == 0 && !raw.matches("\\s*\\{\\s*}\\s*")) {
+        if (!raw.isEmpty() && queue.length() == 0 && !raw.matches("\\s*\\{\\s*\\}\\s*")) {
             Log.record("好运卡：待开卡记录无法解析，未发送开卡"); return null;
         }
         int today = SjActivityTasks.date();

@@ -18,7 +18,8 @@ import io.github.aw1y2z.sesame.util.TaskCancelledException;
 public class PigeonCheck {
     static class System { static long now=1791676800000L; static long currentTimeMillis(){return now;} static final java.io.PrintStream out=java.lang.System.out; }
     static final String TAG="check", VERSION="1.8.2302070202.46";
-    @@CONFIG@@
+    static final int FARM_NPC_AUTO=5;private void manageAutoNpc(){throw new AssertionError();}
+@@CONFIG@@
     String ownerFarmId="self";
     static class Field {int value=3;int getValue(){return value;}}Field farmNpcType=new Field();
     static class MyUtils { static Calendar getInstance(){Calendar c=Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));c.setTimeInMillis(System.now);return c;} static JSONObject newJSONObject(){return new JSONObject();} static JSONObject newJSONObject(String s){try{return new JSONObject(s);}catch(Exception e){return new JSONObject();}} }
@@ -206,7 +207,7 @@ code=code.replace("@@METHODS@@","\n".join(method(farm,s) for s in (
     "private static boolean farmFeatureOk(","private JSONObject queryNpcFarm(","private static double npcRewardValue(","private static JSONObject findFarmNpc(","private static int npcOccupiedSlots(",
     "private static long npcTaskNumber(","private static boolean canRenewFarmNpc(","private static boolean beginFarmNpcDay(","private JSONObject queryPigeonAlchemyTask(","private boolean authorizePigeonHire(","private static void logPigeonOnce(","private static void expireUnboundPigeonReceipt(","private static boolean restoreSkippedNpcAction(",
     "public static boolean isUnrelatedPigeonFeedback(","public static boolean bindPigeonFeedback(","private JSONArray queryPigeonFeedback(","private boolean collectPigeonReceipt(",
-    "private JSONArray queryPigeonFarmTasks(","private void runPigeonFarmTasks(","private void manageFarmNpc(","private boolean prepareTaojinbiHire(","private void manageZhimaPigeon(")))
+    "private JSONArray queryPigeonFarmTasks(","private void runPigeonFarmTasks(","private void manageFarmNpc()","private void manageFarmNpc(int type)","private boolean prepareTaojinbiHire(","private void manageZhimaPigeon(")))
 code=code.replace("@@FARMRPC@@","\n".join(method(rpc,s) for s in (
     "public static String queryNpcFarm(","public static String hireNpcAnimal(",
     "public static String sendBackNpcAnimal(String animalId, String currentFarmId, String masterFarmId, String source)",

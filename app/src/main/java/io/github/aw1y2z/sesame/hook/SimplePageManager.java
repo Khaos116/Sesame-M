@@ -249,7 +249,9 @@ public class SimplePageManager {
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
-                            startedActivityCount++;
+                            if (startedActivityCount++ == 0) {
+                                CaptchaWindowGuard.onForeground();
+                            }
                         }
                     }
             );

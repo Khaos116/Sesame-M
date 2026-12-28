@@ -126,7 +126,7 @@ final class MainThreadWatchdog {
     }
 
     /** 顶层 Activity、窗口焦点与仍在显示的验证弹窗——和主线程栈一起才能分辨「卡住」还是「窗口失效」。 */
-    private static String uiState() {
+    static String uiState() {
         StringBuilder state = new StringBuilder();
         try {
             state.append("前台=").append(SimplePageManager.isAppForeground());
