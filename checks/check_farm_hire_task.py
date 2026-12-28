@@ -24,12 +24,12 @@ public class HireTaskCheck {
  Field hireAnimalType=new Field();ListField hireAnimalList=new ListField();Animal ownerAnimal=new Animal();Animal[] animals;String ownerFarmId="self";int foodStock=180,feeds,scheduled;
  void syncAnimalStatus(String s){}void autoFeedAnimal(){feeds++;}void autoHireAnimal(){}void addChildTask(ChildModelTask t){scheduled++;}
  static List<String> ranking=new ArrayList<>();Boolean hireAnimalAction(String u){ranking.add(u);return true;}
- static int needed;static boolean reject;static List<JSONObject> hires=new ArrayList<>();
+ static int needed,left=130;static boolean reject;static List<JSONObject> hires=new ArrayList<>();
  static class ApplicationHook{static String requestString(String name,String args){JSONObject a=new JSONArray(args).getJSONObject(0);
   if(name.endsWith("hireAnimalTaskList")){JSONArray l=new JSONArray();String[] ids={"low","best","here","self"};int[] food={10,30,99,99};
    for(int i=0;i<4;i++)l.put(new JSONObject().put("friendId",ids[i]).put("rewardFoodNum",food[i]).put("inCurrentFarm",i==2).put("hireActionType","HIRE_IN_FRIEND_FARM"));
    return new JSONObject().put("memo","SUCCESS").put("hireTaskStatus",hires.size()<needed?"TODO":"FINISHED").put("hireAnimalEachCost",50).put("foodStock",180).put("hireTaskList",l).toString();}
-  hires.add(a);return reject?"{\"success\":false,\"resultCode\":\"NO\"}":"{\"memo\":\"SUCCESS\",\"foodStock\":130,\"reduceFoodNum\":50}";}}
+  hires.add(a);return reject?"{\"success\":false,\"resultCode\":\"NO\"}":"{\"memo\":\"SUCCESS\",\"foodStock\":"+left+",\"reduceFoodNum\":50}";}}
  static class AntFarmRpcCall{static String rankingList(int n){return "{\"memo\":\"SUCCESS\",\"rankingList\":[{\"userId\":\"rank\",\"actionTypeList\":[\"can_hire_action\"]}]}";}
   @@RPC@@
  }
@@ -45,6 +45,7 @@ public class HireTaskCheck {
   f=run(1,0,1,"rank");f.hireAnimal();assert hires.isEmpty()&&ranking.size()==1:"finished task uses the ranking list";
   f=run(1,1,2,"best");f.hireAnimal();assert who(0).equals("low"):"excluded friend must not be hired";
   f=run(1,1,1,"rank");reject=true;f.hireAnimal();assert hires.size()==1&&ranking.size()==1:"rejected task hire is not repeated";
+  left=20;f=run(1,1,1,"rank");f.hireAnimal();assert hires.size()==1&&ranking.isEmpty():"no friend hire once the task used up the food";left=130;
   f=run(3,1,1);f.hireAnimal();assert hires.isEmpty();
   f=run(2,1,1,"rank");f.farmNpcType.n=5;f.npcTakesSlot=true;f.refillHireSlot();assert f.npcRuns==1&&hires.isEmpty()&&ranking.isEmpty():"special chicken gets the freed slot first";
   f=run(2,1,1,"rank");f.farmNpcType.n=5;f.refillHireSlot();assert hires.size()==1:"task uses the slot when no special chicken is hired";

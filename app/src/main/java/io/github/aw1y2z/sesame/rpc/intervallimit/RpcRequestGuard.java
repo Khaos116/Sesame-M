@@ -271,7 +271,7 @@ public final class RpcRequestGuard {
         return failures < 3 ? 5 * MINUTE : 30 * MINUTE;
     }
 
-    static boolean isBusy(String message) {
+    public static boolean isBusy(String message) {
         return message.contains("人气大爆发") || message.contains("系统繁忙") || message.contains("请稍后再试");
     }
 

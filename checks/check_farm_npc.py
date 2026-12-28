@@ -60,6 +60,7 @@ public class NpcCheck {
         static void clearFlag(String s){flags.remove(s);}
     }
     static class RpcRequestGuard {
+        static boolean isBusy(String s){return false;}
         static boolean isFailure(JSONObject j){return Boolean.FALSE.equals(j.opt("success"));}
         static String errorMessage(JSONObject j){return j.optString("resultCode");}
     }
@@ -285,7 +286,7 @@ code = code.replace("@@CONFIG@@", config.replace("private ", ""))
 code = code.replace("@@METHODS@@", "\n".join(method(farm, name) for name in (
     "private static boolean farmFeatureOk(", "private static void expireUnboundPigeonReceipt(","private static void logPigeonOnce(","private static boolean restoreSkippedNpcAction(", "private JSONObject queryNpcFarm(",
     "private static double npcRewardValue(", "private static JSONObject findFarmNpc(",
-    "private static int npcOccupiedSlots(", "private static long npcTaskNumber(", "private static boolean canRenewFarmNpc(","private static boolean beginFarmNpcDay(", "private void manageFarmNpc()", "private void manageFarmNpc(int type)","private boolean prepareTaojinbiHire(","private JSONArray queryTaojinbiNpcTasks(","private void runTaojinbiNpcTasks(")))
+    "private static int npcOccupiedSlots(", "private static long npcTaskNumber(", "private static boolean canRenewFarmNpc(","private static boolean beginFarmNpcDay(", "private void manageFarmNpc()", "private void manageFarmNpc(int type)","private boolean releaseRejectedNpc(","private boolean prepareTaojinbiHire(","private JSONArray queryTaojinbiNpcTasks(","private void runTaojinbiNpcTasks(")))
 code = code.replace("@@RPC@@", "\n".join(method(rpc, "public static String " + name + "(") for name in (
     "queryNpcFarm", "hireNpcAnimal", "sendBackNpcAnimal", "npcVisitAnimal", "npcVisitAnimalReport", "listNpcFarmTasks", "receiveNpcFarmAward", "doNpcFarmTask")))
 code = code.replace("static int normalSends;", method(rpc, "public static String sendBackNpcAnimal(String animalId, String currentFarmId, String masterFarmId, String source)") + "\nstatic int normalSends;")

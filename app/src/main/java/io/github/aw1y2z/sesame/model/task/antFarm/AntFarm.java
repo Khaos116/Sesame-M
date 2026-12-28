@@ -5933,7 +5933,6 @@ public class AntFarm extends ModelTask {
                     if (type == 3 && queryPigeonAlchemyTask() == null) continue;
                     if (!sendBackFriendWorker(farm.optJSONArray("animals"))) return;
                 }
-                Status.flagToday(tried);
                 manageFarmNpc(type);
                 farm = queryNpcFarm();
             }
@@ -5971,6 +5970,8 @@ public class AntFarm extends ModelTask {
             if (worker == null || npcTaskNumber(animal, "beHiredEndTime") < npcTaskNumber(worker, "beHiredEndTime")) worker = animal;
         }
         if (worker == null) { Log.record("NPC小鸡：没有可遣返的好友打工鸡，保留现状"); return false; }
+        long end = npcTaskNumber(worker, "beHiredEndTime");
+        if (end > 0 && end <= System.currentTimeMillis() + 60_000) { Log.record("NPC小鸡：好友打工鸡即将到期离场，等待空位，不遣返"); return false; }
         TimeUtil.sleep(0);
         Status.flagToday(flag);
         String id = worker.optString("animalId"), master = worker.optString("masterFarmId");
@@ -5981,6 +5982,23 @@ public class AntFarm extends ModelTask {
             Log.record("NPC小鸡：遣返好友打工鸡未确认，今日不再遣返；" + RpcRequestGuard.errorMessage(sent)); return false;
         }
         Log.farm("NPC小鸡🤖[遣返好友" + UserIdMap.getMaskName(AntFarmRpcCall.farmId2UserId(master)) + "的小鸡，为特殊小鸡腾位]");
+        return true;
+    }
+
+    /** 自动模式：服务端明确拒绝且回查不在场时放行其他小鸡；繁忙、风控只是临时失败，不记为不可雇佣。 */
+    private boolean releaseRejectedNpc(int type, JSONObject hired, JSONObject after) {
+        if (farmNpcType.getValue() != FARM_NPC_AUTO || farmFeatureOk(hired) || !(hired.has("resultCode") || hired.has("memo"))
+                || after == null || findFarmNpc(after.optJSONArray("animals"), FARM_NPC_IDS[type]) != null) return false;
+        Status.clearFlag("farm::npcActionUnconfirmed");
+        String reason = RpcRequestGuard.errorMessage(hired);
+        if (!hired.optString("error").isEmpty() || "1009".equals(hired.optString("errorCode")) || "1009".equals(hired.optString("retCode"))
+                || RpcRequestGuard.isBusy(reason) || reason.contains("访问被拒绝")) {
+            Log.record("NPC小鸡：" + FARM_NPC_NAMES[type] + "临时雇佣失败，稍后再试；" + reason);
+            return true;
+        }
+        Status.flagToday("farm::npcAutoTried::" + type);
+        RuntimeInfo.getInstance().putVerified("farm::npcRejectedAt::" + type, String.valueOf(System.currentTimeMillis()));
+        Log.record("NPC小鸡：" + FARM_NPC_NAMES[type] + "当前不可雇佣，改试其他特殊小鸡；" + reason);
         return true;
     }
 
@@ -6069,14 +6087,7 @@ public class AntFarm extends ModelTask {
                     if (farmFeatureOk(report)) Log.record("淘金币小鸡：雇佣到场及HIRE上报已确认");
                     else Log.record("淘金币小鸡：雇佣到场已确认，HIRE上报未确认，保留小鸡；" + RpcRequestGuard.errorMessage(report));
                 }
-            } else if (farmNpcType.getValue() == FARM_NPC_AUTO && !farmFeatureOk(hired) && (hired.has("resultCode") || hired.has("memo"))
-                    && after != null && findFarmNpc(after.optJSONArray("animals"), targetId) == null) {
-                // 服务端明确拒绝且回查不在场：这只当前不可用，放行下一只
-                Status.clearFlag(pending);
-                Status.flagToday("farm::npcAutoTried::" + type);
-                RuntimeInfo.getInstance().putVerified("farm::npcRejectedAt::" + type, String.valueOf(System.currentTimeMillis()));
-                Log.record("NPC小鸡：" + name + "当前不可雇佣，改试其他特殊小鸡；" + RpcRequestGuard.errorMessage(hired));
-            } else Log.record("NPC小鸡：雇佣到场未确认，保留当日保护标记，" + RpcRequestGuard.errorMessage(hired));
+            } else if (!releaseRejectedNpc(type, hired, after)) Log.record("NPC小鸡：雇佣到场未确认，保留当日保护标记，" + RpcRequestGuard.errorMessage(hired));
         } catch (TaskCancelledException e) { throw e;
         } catch (Throwable t) { Log.err(TAG, "manageFarmNpc", t); }
     }
@@ -6591,7 +6602,7 @@ public class AntFarm extends ModelTask {
             farm = queryNpcFarm();
             if (farmFeatureOk(hired) && farm != null && findFarmNpc(farm.optJSONArray("animals"), FARM_NPC_IDS[3]) != null) {
                 Status.clearFlag(pending); Log.farm("大表鸽：炼金授权后雇佣已回查到场");
-            } else Log.record("大表鸽：雇佣到场未确认，保留保护标记，" + RpcRequestGuard.errorMessage(hired));
+            } else if (!releaseRejectedNpc(3, hired, farm)) Log.record("大表鸽：雇佣到场未确认，保留保护标记，" + RpcRequestGuard.errorMessage(hired));
         } catch (TaskCancelledException e) { throw e;
         } catch (Throwable t) { Log.err(TAG, "manageZhimaPigeon", t); }
     }
@@ -6670,6 +6681,10 @@ public class AntFarm extends ModelTask {
             }
             count -= hireFromFarmTask(count);
             if (count <= 0) {
+                return;
+            }
+            if (foodStock < 50) {
+                Log.record("雇佣任务后饲料不足，暂不雇佣好友");
                 return;
             }
 

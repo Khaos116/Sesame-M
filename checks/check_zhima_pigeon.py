@@ -25,7 +25,7 @@ public class PigeonCheck {
     static class MyUtils { static Calendar getInstance(){Calendar c=Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));c.setTimeInMillis(System.now);return c;} static JSONObject newJSONObject(){return new JSONObject();} static JSONObject newJSONObject(String s){try{return new JSONObject(s);}catch(Exception e){return new JSONObject();}} }
     static class TimeUtil { static boolean cancel; static void sleep(long n){if(cancel)throw new TaskCancelledException();} }
     static class Log { static List<String> success=new ArrayList<>(); static List<String> records=new ArrayList<>(); static void record(String s){records.add(s);} static void farm(String s){success.add(s);} static void err(String tag,String msg,Throwable t){throw new AssertionError(t);} }
-    static class RpcRequestGuard { static boolean isFailure(JSONObject j){return Boolean.FALSE.equals(j.opt("success"));} static String errorMessage(JSONObject j){return j.optString("resultCode");} }
+    static class RpcRequestGuard { static boolean isFailure(JSONObject j){return Boolean.FALSE.equals(j.opt("success"));} static String errorMessage(JSONObject j){return j.optString("resultCode");} static boolean isBusy(String s){return false;} }
     static class Status { static Set<String> flags=new HashSet<>(); static boolean hasFlagToday(String s){return flags.contains(s);} static void flagToday(String s){flags.add(s);} static void clearFlag(String s){flags.remove(s);} }
     static class RuntimeInfo {
         static RuntimeInfo instance=new RuntimeInfo(); static boolean writable=true;
@@ -87,6 +87,10 @@ public class PigeonCheck {
         f.manageZhimaPigeon();assert RuntimeInfo.getInstance().getString("farm::npcFirstRunDay").isEmpty()&&RuntimeInfo.getInstance().getString(PIGEON_RECEIPT_KEY).isEmpty()&&!Status.hasFlagToday("farm::npcActionUnconfirmed");
         assert calls("syncAnimalStatus")==1 : "local skip still queried farm";
         f.manageZhimaPigeon();assert calls("hireAnimal")==1 : "local skip prevented retry after pause";
+
+        for(int mode:new int[]{3,5}){reset();f.farmNpcType.value=mode;reply("syncAnimalStatus",farm(),farm(),farm());reply("queryListV3",tasks(task("r")));reply("taskFeedback","{\"resultCode\":\"SUCCESS\"}");reply("hireAnimal","{\"success\":false,\"resultCode\":\"OFFLINE\"}");f.manageZhimaPigeon();
+            assert calls("hireAnimal")==1&&Status.hasFlagToday("farm::npcActionUnconfirmed")==(mode==3)&&RuntimeInfo.getInstance().getString("farm::npcRejectedAt::3").isEmpty()==(mode==3) : "auto mode must release a refused pigeon, explicit mode keeps the guard";}
+        f.farmNpcType.value=3;
 
         reset();RuntimeInfo.getInstance().putVerified(PIGEON_RECEIPT_KEY,new JSONObject().put("feedbackId","").put("createdAt",System.currentTimeMillis()-86400000L).toString());
         assert bindPigeonFeedback(new JSONArray())&&RuntimeInfo.getInstance().getString(PIGEON_RECEIPT_KEY).isEmpty() : "expired unbound receipt has no exit";
@@ -207,7 +211,7 @@ code=code.replace("@@METHODS@@","\n".join(method(farm,s) for s in (
     "private static boolean farmFeatureOk(","private JSONObject queryNpcFarm(","private static double npcRewardValue(","private static JSONObject findFarmNpc(","private static int npcOccupiedSlots(",
     "private static long npcTaskNumber(","private static boolean canRenewFarmNpc(","private static boolean beginFarmNpcDay(","private JSONObject queryPigeonAlchemyTask(","private boolean authorizePigeonHire(","private static void logPigeonOnce(","private static void expireUnboundPigeonReceipt(","private static boolean restoreSkippedNpcAction(",
     "public static boolean isUnrelatedPigeonFeedback(","public static boolean bindPigeonFeedback(","private JSONArray queryPigeonFeedback(","private boolean collectPigeonReceipt(",
-    "private JSONArray queryPigeonFarmTasks(","private void runPigeonFarmTasks(","private void manageFarmNpc()","private void manageFarmNpc(int type)","private boolean prepareTaojinbiHire(","private void manageZhimaPigeon(")))
+    "private JSONArray queryPigeonFarmTasks(","private void runPigeonFarmTasks(","private void manageFarmNpc()","private void manageFarmNpc(int type)","private boolean releaseRejectedNpc(","private boolean prepareTaojinbiHire(","private void manageZhimaPigeon(")))
 code=code.replace("@@FARMRPC@@","\n".join(method(rpc,s) for s in (
     "public static String queryNpcFarm(","public static String hireNpcAnimal(",
     "public static String sendBackNpcAnimal(String animalId, String currentFarmId, String masterFarmId, String source)",
