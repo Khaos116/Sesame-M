@@ -136,6 +136,8 @@ public final class GameVendorReporter {
                 case "askb48": success = reportAskb48(meta, appId, action, authCode); break;
                 case "awsdk": success = reportAwSdk(meta, appId, action, authCode, headers); break;
                 case "huanyou7": success = reportHuanyou7(meta, appId, action, authCode, headers); break;
+                case "zuiqiang": success = reportZuiqiang(meta, appId, action, authCode, headers); break;
+                case "zysdk": success = reportZysdk(meta, appId, action, authCode, headers); break;
                 default:
                     return new Result(false, "未支持的厂商协议：" + game.getSdk(), state);
             }
@@ -709,7 +711,7 @@ public final class GameVendorReporter {
         return ok;
     }
 
-    /** moxigame（会员小庭院）：pay 中台登录 → 角色登录换 gameId/token → redirectAlipay。 */
+    /** moxigame（会员小庭院/农场萌小院/小鸡料理王）：pay 中台或直连登录 → 角色登录换 gameId/token → 动作上报。 */
     private static boolean reportMoxigame(Meta meta, String appId, String action,
                                           String authCode) throws Exception {
         if (authCode == null || authCode.isEmpty()) {
@@ -717,56 +719,75 @@ public final class GameVendorReporter {
         }
         Map<String, String> jsonHeaders = new LinkedHashMap<>();
         jsonHeaders.put("Content-Type", "application/json; charset=utf-8");
-        JSONObject pay = new JSONObject();
-        pay.put("code", authCode);
-        pay.put("appid", appId);
-        String payResp = post("https://pay.moxigame.cn/auth/login", pay.toString(), jsonHeaders);
-        JSONObject pr = new JSONObject(payResp);
-        JSONObject middle = pr.optJSONObject("data");
-        if (pr.optInt("code", -1) != 0 || middle == null) {
-            Log.debug("游戏任务⏭️[" + meta.name + "]#moxigame 中台登录失败，响应=" + shorten(payResp));
-            return false;
-        }
-        String openId = "";
-        try {
-            Object inner = middle.opt("data");
-            JSONObject innerObj;
-            if (inner instanceof String) {
-                innerObj = new JSONObject((String) inner);
-            } else if (inner instanceof JSONObject) {
-                innerObj = (JSONObject) inner;
-            } else {
-                innerObj = null;
-            }
-            if (innerObj != null) {
-                JSONObject detail = innerObj.optJSONObject("detail");
-                if (detail != null && !detail.optString("unionid", "").isEmpty()) {
-                    openId = detail.optString("unionid");
-                } else {
-                    openId = innerObj.optString("uid", "");
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        if (openId.isEmpty()) {
-            return false;
-        }
         String channel = meta.channel == null || meta.channel.isEmpty() ? "other" : meta.channel;
+        String roleBase = paramOr(appId, "roleBase", "https://one-zfb-hy.moxigame.cn/hy-banhao-gameproxy");
+        String actionBase = paramOr(appId, "actionBase", "https://one-zfb-hy.moxigame.cn/xmty-hy-banhao-a");
+        String actionPath = paramOr(appId, "actionPath", "/api/api/redirectAlipay");
+        String clientVersion = paramOr(appId, "clientVersion", "v2.47.0");
+        String targetServer = paramOr(appId, "targetServer", "onlineA");
+        boolean directAuth = "1".equals(param(appId, "directAuth"));
         JSONObject role = new JSONObject();
-        role.put("middleLoginData", middle);
-        role.put("channel", channel);
-        role.put("gameId", openId);
-        role.put("entranceTags", new JSONObject());
+        if (directAuth) {
+            role.put("authCode", authCode);
+            role.put("entranceTags", channel);
+            role.put("isMiniApp", true);
+        } else {
+            JSONObject pay = new JSONObject();
+            pay.put("code", authCode);
+            pay.put("appid", appId);
+            String payResp = post("https://pay.moxigame.cn/auth/login", pay.toString(), jsonHeaders);
+            JSONObject pr = new JSONObject(payResp);
+            JSONObject middle = pr.optJSONObject("data");
+            if (pr.optInt("code", -1) != 0 || middle == null) {
+                Log.debug("游戏任务⏭️[" + meta.name + "]#moxigame 中台登录失败，响应=" + shorten(payResp));
+                return false;
+            }
+            String openId = "";
+            try {
+                Object inner = middle.opt("data");
+                JSONObject innerObj;
+                if (inner instanceof String) {
+                    innerObj = new JSONObject((String) inner);
+                } else if (inner instanceof JSONObject) {
+                    innerObj = (JSONObject) inner;
+                } else {
+                    innerObj = null;
+                }
+                if (innerObj != null) {
+                    JSONObject detail = innerObj.optJSONObject("detail");
+                    if (detail != null && !detail.optString("unionid", "").isEmpty()) {
+                        openId = detail.optString("unionid");
+                    } else {
+                        openId = innerObj.optString("uid", "");
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            if (openId.isEmpty()) {
+                return false;
+            }
+            role.put("middleLoginData", middle);
+            role.put("channel", channel);
+            role.put("gameId", openId);
+            role.put("entranceTags", new JSONObject());
+        }
         role.put("reqIdx", 1);
-        role.put("targetServer", "onlineA");
-        role.put("clientVersion", "v2.47.0");
-        String roleResp = post("https://one-zfb-hy.moxigame.cn/hy-banhao-gameproxy/api/role/login",
+        role.put("targetServer", targetServer);
+        role.put("clientVersion", clientVersion);
+        String roleResp = post(roleBase + "/api/role/login",
                 role.toString(), jsonHeaders);
         JSONObject rr = new JSONObject(roleResp);
-        JSONObject roleData = rr.optJSONObject("data");
+        JSONObject wrap = rr;
+        if (rr.optInt("code", -1) != 200) {
+            JSONObject outer = rr.optJSONObject("data");
+            if (outer != null && outer.optInt("code", -1) == 200) {
+                wrap = outer;
+            }
+        }
+        JSONObject roleData = wrap.optJSONObject("data");
         String gameId = roleData == null ? "" : roleData.optString("gameId", "");
         String token = roleData == null ? "" : roleData.optString("token", "");
-        if (rr.optInt("code", -1) != 200 || gameId.isEmpty() || token.isEmpty()) {
+        if (wrap.optInt("code", -1) != 200 || gameId.isEmpty() || token.isEmpty()) {
             Log.debug("游戏任务⏭️[" + meta.name + "]#moxigame 角色登录失败，响应=" + shorten(roleResp));
             return false;
         }
@@ -774,17 +795,119 @@ public final class GameVendorReporter {
         report.put("reqIdx", 2);
         report.put("gameId", gameId);
         report.put("token", token);
-        report.put("targetServer", "onlineA");
-        report.put("clientVersion", "v2.47.0");
+        report.put("targetServer", targetServer);
+        report.put("clientVersion", clientVersion);
         report.put("actionCode", action);
         report.put("finishChannel", channel);
         Objects.requireNonNull(REQUEST.get()).reporting = true;
-        String resp = post("https://one-zfb-hy.moxigame.cn/xmty-hy-banhao-a/api/api/redirectAlipay",
+        String resp = post(actionBase + actionPath,
                 report.toString(), jsonHeaders);
         JSONObject json = new JSONObject(resp);
         JSONObject data = json.optJSONObject("data");
         boolean ok = json.optInt("code", -1) == 200 && data != null
-                && data.optString("code", "").equals("10000");
+                && (data.optString("code", "").equals("10000") || data.optInt("code", -1) == 200);
+        Log.debug("游戏任务🎮厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
+                + (ok ? "" : "，响应=" + shorten(resp)));
+        return ok;
+    }
+
+    /** zuiqiang（最强/农场火柴人）：alipay/login 换 user_id → gameActionSubmit 上报动作。 */
+    private static boolean reportZuiqiang(Meta meta, String appId, String action, String authCode,
+                                          Map<String, String> headers) throws Exception {
+        if (authCode == null || authCode.isEmpty()) {
+            return false;
+        }
+        String base = paramOr(appId, "base", "https://game.zuiqiangyingyu.net");
+        String appName = paramOr(appId, "app_name", "nchcrzfb");
+        String loginUrl = base + "/common/alipay/login?app_name=" + URLEncoder.encode(appName, "UTF-8")
+                + "&authorization_code=" + URLEncoder.encode(authCode, "UTF-8") + "&scope=auth_base";
+        String loginResp = request("GET", loginUrl, "", headers);
+        JSONObject loginJson = new JSONObject(loginResp);
+        JSONObject data = loginJson.optJSONObject("data");
+        JSONObject token = data == null ? null : data.optJSONObject("alipay_system_oauth_token_response");
+        String userId = token == null ? "" : token.optString("user_id", "");
+        if (userId.isEmpty()) {
+            Log.debug("游戏任务⏭️[" + meta.name + "]#zuiqiang 登录未取到 user_id，响应=" + shorten(loginResp));
+            return false;
+        }
+        String channel = meta.channel == null || meta.channel.isEmpty() ? "other" : meta.channel;
+        String timestamp = String.format(Locale.US, "%.3f", System.currentTimeMillis() / 1000.0);
+        String submitUrl = base + "/common/alipay/gameActionSubmit?app_name="
+                + URLEncoder.encode(appName, "UTF-8")
+                + "&alipay_user_id=" + URLEncoder.encode(userId, "UTF-8")
+                + "&action_code=" + URLEncoder.encode(action, "UTF-8")
+                + "&channel=" + URLEncoder.encode(channel, "UTF-8")
+                + "&timestamp=" + timestamp;
+        Objects.requireNonNull(REQUEST.get()).reporting = true;
+        String resp = request("GET", submitUrl, "", headers);
+        JSONObject json = new JSONObject(resp);
+        boolean ok = "success".equals(json.optString("data"));
+        Log.debug("游戏任务🎮厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
+                + (ok ? "" : "，响应=" + shorten(resp)));
+        return ok;
+    }
+
+    /** zysdk（农场叠叠叠）：Base64 JSON 登录 → alipayIncReport 上报动作，sign=md5(body+token)。 */
+    private static boolean reportZysdk(Meta meta, String appId, String action, String authCode,
+                                       Map<String, String> headers) throws Exception {
+        if (authCode == null || authCode.isEmpty()) {
+            return false;
+        }
+        String base = paramOr(appId, "base", "https://api.vip888888.top/");
+        if (!base.endsWith("/")) {
+            base = base + "/";
+        }
+        String zyAppId = paramOr(appId, "app_id", "7428");
+        String platformId = paramOr(appId, "platform_id", "13");
+        String version = paramOr(appId, "version", "20250331V1.0.0");
+        String sdkVersion = paramOr(appId, "sdkVersion", "v1.0.1");
+        String loginToken = paramOr(appId, "loginToken", "KsrPfSdfQsld56WaPnYj8nfIVEaa7LDk");
+        String channel = meta.channel == null || meta.channel.isEmpty() ? "other" : meta.channel;
+        JSONObject login = new JSONObject();
+        login.put("platform_id", platformId);
+        login.put("app_id", zyAppId);
+        login.put("param1", authCode);
+        login.put("param2", JSONObject.NULL);
+        login.put("param3", JSONObject.NULL);
+        login.put("channel_id", "");
+        login.put("jump_id", -1);
+        login.put("scene_id", 0);
+        login.put("share_id", 0);
+        login.put("version", version);
+        login.put("wx_version", "12.12.68.8000");
+        login.put("language", "zh-Hans");
+        login.put("sdk_version", sdkVersion);
+        login.put("wx_query", new JSONObject().put("channel", channel));
+        login.put("time", System.currentTimeMillis());
+        String loginBody = Base64.encodeToString(login.toString().getBytes(StandardCharsets.UTF_8),
+                Base64.NO_WRAP);
+        Map<String, String> loginHeaders = new LinkedHashMap<>(headers);
+        loginHeaders.put("Content-Type", "application/json");
+        loginHeaders.put("sign", md5(loginBody + loginToken));
+        String loginResp = post(base + "v1/login", loginBody, loginHeaders);
+        JSONObject lj = new JSONObject(loginResp);
+        JSONObject ld = lj.optJSONObject("data");
+        if (ld == null || ld.optString("token", "").isEmpty()) {
+            Log.debug("游戏任务⏭️[" + meta.name + "]#zysdk 登录失败，响应=" + loginResp);
+            return false;
+        }
+        String id = ld.optString("id", "");
+        String token = ld.optString("token", "");
+        JSONObject report = new JSONObject();
+        report.put("action_code", action);
+        report.put("action_finish_channel", channel);
+        report.put("time", System.currentTimeMillis());
+        String reportBody = Base64.encodeToString(report.toString().getBytes(StandardCharsets.UTF_8),
+                Base64.NO_WRAP);
+        Map<String, String> reportHeaders = new LinkedHashMap<>(headers);
+        reportHeaders.put("Content-Type", "application/json");
+        reportHeaders.put("sign", md5(reportBody + token));
+        reportHeaders.put("id", id);
+        reportHeaders.put("appid", zyAppId);
+        Objects.requireNonNull(REQUEST.get()).reporting = true;
+        String resp = post(base + "v1/alipayIncReport", reportBody, reportHeaders);
+        JSONObject json = new JSONObject(resp);
+        boolean ok = json.optInt("status", -1) == 200;
         Log.debug("游戏任务🎮厂商上报[" + meta.name + "]#" + action + " 结果=" + (ok ? "成功" : "失败")
                 + (ok ? "" : "，响应=" + shorten(resp)));
         return ok;
@@ -858,8 +981,10 @@ public final class GameVendorReporter {
         rp.put("ver", ver);
         report.put("gameid", gameId);
         rp.put("gameid", gameId);
-        report.put("appid", appId);
-        rp.put("appid", appId);
+        if ("1".equals(param(appId, "submitAppid"))) {
+            report.put("appid", appId);
+            rp.put("appid", appId);
+        }
         report.put("sign_type", "md5");
         rp.put("sign_type", "md5");
         report.put("time_stamp", String.valueOf(ts));
