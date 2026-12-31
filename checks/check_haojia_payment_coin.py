@@ -17,6 +17,7 @@ public class HaoJiaPaymentCoinCheck {
  static class TimeUtil {static int waited,cancelAt;static boolean cancel;static void sleep(long n){if(cancel)throw new TaskCancelledException();if(n==1000){waited++;if(cancelAt>0&&waited==cancelAt)throw new TaskCancelledException();}}}
  static class RuntimeInfo {static Map<String,String> data=new HashMap<>();static boolean writable=true;static RuntimeInfo runtime=new RuntimeInfo();static RuntimeInfo getInstance(){return runtime;}String getString(String k){return data.getOrDefault(k,"");}long getLong(String k,long fallback){try{return Long.parseLong(getString(k));}catch(Exception e){return fallback;}}void put(String k,Object v){data.put(k,String.valueOf(v));}boolean putVerified(String k,String v){if(!writable)return false;if(v==null)data.remove(k);else data.put(k,v);return true;}}
  static class Status {static Map<String,Integer> values=new HashMap<>();static Set<String> flags=new HashSet<>();static int getIntFlagToday(String k){return values.getOrDefault(MyUtils.day+":"+k,0);}static void setIntFlagToday(String k,int n){values.put(MyUtils.day+":"+k,n);}static boolean hasFlagToday(String k){return flags.contains(MyUtils.day+":"+k);}static void flagToday(String k){flags.add(MyUtils.day+":"+k);}static void clearFlag(String k){flags.remove(MyUtils.day+":"+k);}}
+ static class SimplePageManager {static boolean fg;static boolean isAppForeground(){return fg;}}
  static class Log {static int ok;static String messages="",otherMessages="";static void other(String s){ok++;otherMessages+=s;}static void record(String s){messages+=s;}static void err(String t,String s,Throwable e){throw new AssertionError(e);}static void i(String t,String s){}static void printStackTrace(String t,Throwable e){throw new AssertionError(e);}}
  @@GATE@@
  @@WORKER@@
@@ -113,6 +114,9 @@ public class HaoJiaPaymentCoinCheck {
   reset();legacySigns=legacyApplies=0;legacyRootFailure=legacyComponentFailure=legacyConflict=false;new OtherTask().runHaoJia();assert legacySigns==1&&legacyApplies==1;
   for(int failure=0;failure<7;failure++){reset();legacySigns=legacyApplies=0;legacyRootFailure=failure==0;legacyComponentFailure=failure==1;legacyConflict=failure==2;legacyResultCode=failure==3?"FAIL":"";legacyError=failure==4?"48":"";legacyRetCode=failure==5?"FAIL":"";legacyComponentCode=failure==6?"FAIL":"";new OtherTask().runHaoJia();assert legacySigns+legacyApplies==0:"failed legacy response triggered a write: "+failure;}
   legacyRootFailure=legacyComponentFailure=legacyConflict=false;
+  reset();legacyResultCode=legacyRetCode=legacyComponentCode="";legacyError="1009";legacySigns=legacyApplies=0;new OtherTask().runHaoJia();assert Status.hasFlagToday("haojia::denied"):"denial must be remembered";
+  legacyError="";new OtherTask().runHaoJia();assert legacySigns+legacyApplies==0:"background must not ask again today";
+  SimplePageManager.fg=true;new OtherTask().runHaoJia();SimplePageManager.fg=false;assert legacySigns==1:"foreground may retry";
   legacyResultCode=legacyError=legacyRetCode=legacyComponentCode="";
   reset();run(true,true,true,4);assert signs==1&&applies==1&&processes==1&&rewards==1&&Log.ok==3&&TimeUtil.waited==27&&!pending();run(true,true,true,4);assert mutations==4;
   reset();run(true,true,true,0);assert requests==0;run(false,false,false,4);assert requests==0;

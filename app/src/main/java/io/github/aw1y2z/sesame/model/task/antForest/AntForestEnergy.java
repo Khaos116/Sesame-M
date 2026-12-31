@@ -548,6 +548,13 @@ final class AntForestEnergy {
         return null;
     }
 
+    /** 不在本地好友名单里的人用主页昵称，没有昵称用 userId。Android 的 optString 会把 JSON null 读成字符串 "null"，须先判 isNull。 */
+    private static String homeDisplayName(String userId, JSONObject home) {
+        JSONObject info = home.optJSONObject("userBaseInfo");
+        String name = info == null || info.isNull("displayName") ? "" : info.optString("displayName");
+        return name.isEmpty() ? userId : name;
+    }
+
     JSONObject collectUserEnergy(String userId, JSONObject userHomeObject, String getType) {
         try {
             if (!MessageUtil.checkResultCode(TAG, userHomeObject)) {
@@ -561,11 +568,10 @@ final class AntForestEnergy {
             //默认收炸弹能量
             boolean isBombCollectenergy = true;
             if (getType.equals("PK")) {
-                JSONObject userBaseInfo = userHomeObject.optJSONObject("userBaseInfo");
-                userName = (userBaseInfo != null ? userBaseInfo.optString("displayName") : "") + "(PK森友)";
+                userName = homeDisplayName(userId, userHomeObject) + "(PK森友)";
                 isCollectEnergy = allowCollectByWhiteList(userId);
             } else {
-                userName = UserIdMap.getMaskName(userId);
+                userName = UserIdMap.get(userId) != null ? UserIdMap.getMaskName(userId) : homeDisplayName(userId, userHomeObject);
                 isCollectEnergy = host.collectEnergy.getValue() && !host.dontCollectMap.contains(userId) && allowCollectByWhiteList(userId);
             }
 

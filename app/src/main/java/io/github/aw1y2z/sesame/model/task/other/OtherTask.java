@@ -14,9 +14,11 @@ import io.github.aw1y2z.sesame.data.modelFieldExt.IntegerModelField;
 import io.github.aw1y2z.sesame.data.modelFieldExt.StringModelField;
 import io.github.aw1y2z.sesame.data.task.ModelTask;
 import io.github.aw1y2z.sesame.hook.ApplicationHook;
+import io.github.aw1y2z.sesame.hook.SimplePageManager;
 import io.github.aw1y2z.sesame.model.base.TaskCommon;
 import io.github.aw1y2z.sesame.util.Log;
 import io.github.aw1y2z.sesame.util.MyUtils;
+import io.github.aw1y2z.sesame.util.Status;
 import io.github.aw1y2z.sesame.util.DailyTask;
 import io.github.aw1y2z.sesame.util.TimeUtil;
 import io.github.aw1y2z.sesame.util.TaskCancelledException;
@@ -190,6 +192,10 @@ public class OtherTask extends ModelTask {
 
     private void runHaoJia() {
         if (DailyTask.skip("haojiaLegacy", "好家无忧卡")) return;
+        if (Status.hasFlagToday("haojia::denied") && !SimplePageManager.isAppForeground()) {
+            Log.record("好家无忧卡：今日已被要求验证，后台不再请求，支付宝在前台时再试");
+            return;
+        }
         Log.record("好家无忧卡开始执行");
         try {
             boolean done = false;
@@ -243,7 +249,10 @@ public class OtherTask extends ModelTask {
                 }
             }
             if (done) { TimeUtil.sleep(0); DailyTask.done("haojiaLegacy"); }
-        } catch (OtherRequestGate.BudgetExhausted | OtherRequestGate.Denied stopped) {
+        } catch (OtherRequestGate.Denied denied) {
+            // 后台没人能过验证，每轮重试只会反复弹验证页
+            Status.flagToday("haojia::denied");
+        } catch (OtherRequestGate.BudgetExhausted stopped) {
             // gate 已经记录过原因，这里不重复打日志。
         } catch (TaskCancelledException cancelled) {
             throw cancelled;

@@ -346,6 +346,20 @@ public final class PuzzleCaptchaSolver {
         return isWebView(view) ? view : null;
     }
 
+    /** 窗口最上层网页的地址（去掉参数），用来认出卡住的是哪个页面；没有网页返回空串。主线程调用。 */
+    static String topPage(View root) {
+        try {
+            View web = findWebView(root);
+            if (web == null) {
+                return "";
+            }
+            String url = String.valueOf(web.getClass().getMethod("getUrl").invoke(web));
+            return " 网页=" + url.split("[?#]", 2)[0];
+        } catch (Throwable t) {
+            return " 网页=未知";
+        }
+    }
+
     /** 支付宝的验证码在 com.alipay.mywebview.sdk.WebView 里渲染，它不一定继承 android.webkit.WebView。 */
     private static boolean isWebView(View view) {
         if (view instanceof android.webkit.WebView) {

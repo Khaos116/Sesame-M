@@ -170,7 +170,8 @@ public class CaptchaHook {
                     if (info.contains("VPN") || info.contains("代理")
                             || info.contains("人气太旺")) {
                         Log.record("检测到可屏蔽弹窗，自动关闭: " + info.replaceAll("\n", " | "));
-                        dialog.dismiss();
+                        // 只 dismiss 宿主收不到「用户取消」，发起请求的页面可能一直等结果
+                        CaptchaWindowGuard.close(dialog, "可屏蔽提示");
                     }
                 }
             });

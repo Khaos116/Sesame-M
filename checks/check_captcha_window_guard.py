@@ -22,6 +22,7 @@ stubs = {
     PKG + ".hook.MainThreadWatchdog": "class MainThreadWatchdog {static String uiState(){return \"state\";}}",
     PKG + ".hook.SimplePageManager": "class SimplePageManager {static class H {java.util.List<Runnable> q=new java.util.ArrayList<>();void post(Runnable r){q.add(r);}void postDelayed(Runnable r,long d){q.add(r);}void run(){java.util.List<Runnable> c=q;q=new java.util.ArrayList<>();c.forEach(Runnable::run);}}"
         "static H handler=new H();static java.util.List<java.lang.ref.WeakReference<android.app.Dialog>> dialogs=new java.util.ArrayList<>();static java.util.List<java.lang.ref.WeakReference<android.app.Dialog>> getDialogs(){return dialogs;}}",
+    PKG + ".hook.PuzzleCaptchaSolver": "class PuzzleCaptchaSolver {static String topPage(android.view.View v){return \" page=x\";}}",
     PKG + ".hook.GuardCheck": r'''public class GuardCheck {
  static void bg(boolean b){android.app.ActivityManager.importance=b?325:100;}
  static android.app.Dialog dialog(){android.app.Dialog d=new android.app.Dialog();SimplePageManager.dialogs.add(new java.lang.ref.WeakReference<>(d));return d;}
@@ -38,12 +39,15 @@ stubs = {
   SimplePageManager.handler.run();java.util.List<String> l=io.github.aw1y2z.sesame.util.Log.lines;
   assert l.stream().filter(s->s.startsWith("后台打开风控验证页")).count()==1:"stack once per process";
   assert l.stream().anyMatch(s->s.startsWith("回到前台")&&s.contains("overlay")):"window dump missing";
+  l.clear();android.os.SystemClock.now+=600000;for(int i=0;i<7;i++)CaptchaWindowGuard.onUserInput();android.os.SystemClock.now+=9000;CaptchaWindowGuard.onUserInput();SimplePageManager.handler.run();assert l.isEmpty():"normal use must not log";
+  for(int i=0;i<30;i++)CaptchaWindowGuard.onUserInput();SimplePageManager.handler.run();assert l.size()==1&&l.get(0).startsWith("连续点击")&&l.get(0).contains("page=x"):"one report per frantic tapping "+l;
   System.out.println("PASS background captcha cancelled, stale leftovers cleared, foreground/fresh/unknown kept, window dump written");
  }}''',
 }
 page = (SRC / "hook/SimplePageManager.java").read_text(encoding="utf-8")
 assert re.search(r"startedActivityCount\+\+ == 0\)\s*\{\s*CaptchaWindowGuard\.onForeground\(\)", page)
 assert "CaptchaWindowGuard.onDialogShown(dialog)" in (SRC / "hook/CaptchaHook.java").read_text(encoding="utf-8")
+assert 'CaptchaWindowGuard.close(dialog, "可屏蔽提示")' in (SRC / "hook/CaptchaHook.java").read_text(encoding="utf-8")
 assert "CaptchaWindowGuard.onRiskPage(param.thisObject)" in (SRC / "hook/H5RiskTrigger.java").read_text(encoding="utf-8")
 # Android 的 ICU 正则不接受未转义的 }，桌面 JVM 却能通过，只能静态拦
 for path in SRC.rglob("*.java"):

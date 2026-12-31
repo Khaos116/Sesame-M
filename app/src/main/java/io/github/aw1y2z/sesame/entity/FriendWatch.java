@@ -52,7 +52,7 @@ public class FriendWatch extends IdAndName {
             if (!AccountFolderName.isValidUid(userId)) return;
             if (!userId.equals(loadedUserId)) load();
             if (loadFailed || joFriendWatch == null) return;
-            String maskName = UserIdMap.getMaskName(id);
+            String maskName = UserIdMap.get(id) == null ? null : UserIdMap.getMaskName(id);
             if (UserIdMap.isFriendListLoaded() && maskName == null) return;
             JSONObject joSingle = joFriendWatch.optJSONObject(id);
             if (joSingle == null) {

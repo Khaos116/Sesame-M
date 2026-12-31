@@ -307,10 +307,11 @@ public class UserIdMap {
         return getMaskName(currentUid);
     }
     
+    /** 不在名单里时返回 userId，避免日志里出现 [null]；要判断是否在名单里用 {@link #get}。 */
     public static String getMaskName(String userId) {
         UserEntity userEntity = userMap.get(userId);
         if (userEntity == null) {
-            return null;
+            return userId;
         }
         return userEntity.getMaskName();
     }

@@ -233,6 +233,33 @@ public class SimplePageManager {
             Log.e(TAG, "挂钩 Activity->dispatchActivityResumed 错误: ", e);
         }
         hookActivityStartedCount();
+        hookUserInput();
+    }
+
+    /** DecorView 覆盖 Activity 和 Dialog 的窗口；只数按下和返回键，不改事件。 */
+    private static void hookUserInput() {
+        try {
+            Class<?> decor = Class.forName("com.android.internal.policy.DecorView");
+            CompatHelpers.findAndHookMethod(decor, "dispatchTouchEvent", android.view.MotionEvent.class, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (((android.view.MotionEvent) param.args[0]).getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                        CaptchaWindowGuard.onUserInput();
+                    }
+                }
+            });
+            CompatHelpers.findAndHookMethod(decor, "dispatchKeyEvent", android.view.KeyEvent.class, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    android.view.KeyEvent event = (android.view.KeyEvent) param.args[0];
+                    if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                        CaptchaWindowGuard.onUserInput();
+                    }
+                }
+            });
+        } catch (Throwable e) {
+            Log.e(TAG, "挂钩触摸计数错误: ", e);
+        }
     }
 
     /**

@@ -47,6 +47,14 @@ final class CaptchaWindowGuard {
     private static boolean stackLogged;
     private static long lastReportAt;
 
+    /** 卡住的人会反复点屏幕或按返回：这段时间内达到次数就记一次现场，不依赖切后台 */
+    private static final long TAP_WINDOW_MS = 8_000L;
+    private static final int TAP_LIMIT = 8;
+    private static final long TAP_COOLDOWN_MS = 5 * 60_000L;
+    private static long tapWindowStart;
+    private static int taps;
+    private static long lastTapReportAt;
+
     private CaptchaWindowGuard() {
     }
 
@@ -124,6 +132,20 @@ final class CaptchaWindowGuard {
         }
     }
 
+    /** 任一窗口收到按下/返回键（主线程，每次触摸都会走到，保持轻量）。 */
+    static void onUserInput() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - tapWindowStart > TAP_WINDOW_MS) {
+            tapWindowStart = now;
+            taps = 0;
+        }
+        if (++taps < TAP_LIMIT || lastTapReportAt != 0 && now - lastTapReportAt < TAP_COOLDOWN_MS) {
+            return;
+        }
+        lastTapReportAt = now;
+        SimplePageManager.handler.post(() -> Log.freeze("连续点击#" + MainThreadWatchdog.uiState() + windows()));
+    }
+
     private static void closeStale() {
         long now = SystemClock.elapsedRealtime();
         List<Object> stale = new ArrayList<>();
@@ -163,7 +185,7 @@ final class CaptchaWindowGuard {
         return null;
     }
 
-    private static void close(Dialog dialog, String reason) {
+    static void close(Dialog dialog, String reason) {
         try {
             if (!dialog.isShowing()) {
                 return;
@@ -200,6 +222,7 @@ final class CaptchaWindowGuard {
                     out.append(" type=").append(window.type).append(" flags=0x").append(Integer.toHexString(window.flags))
                             .append(" alpha=").append(window.alpha);
                 }
+                out.append(PuzzleCaptchaSolver.topPage(view));
             }
         } catch (Throwable t) {
             out.append("获取失败：").append(t);

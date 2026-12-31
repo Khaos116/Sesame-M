@@ -66,7 +66,7 @@ public class UserIdMap {
  private static final Object userInitLock=new Object();
  private static final Map<String,UserEntity> userMap=new HashMap<>();
  public static String getCurrentUid(){return uid;}
- public static String getMaskName(String id){return realMap?realMaskName(id):id;}
+ public static String getMaskName(String id){return realMap?realMaskName(id):id;} public static UserEntity get(String id){return realMap?userMap.get(id):new UserEntity(id,"",null,null,id,null);}
  static void setCurrentUserId(String id){uid=id;}
  static UserEntity buildSelfFromAccountModel(){return new UserEntity(uid,"self-account",null,null,"self",null);}
  static UserEntity mergeSelfEntity(UserEntity a,UserEntity b){return a==null?b:a;}
@@ -202,7 +202,7 @@ public class StatisticsAccountCheck {
         Files.writeString(friendFile,friendJson);UserIdMap.load("A");assert UserIdMap.isFriendListLoaded();
         FriendWatch.load();FriendWatch.friendWatch("friend",2);FriendWatch.save();assert FriendWatch.getList("A").get(0).getAllGet()==7;
         Files.writeString(friendFile,"truncated JSON");Log.expectedParseFailure=true;UserIdMap.load("A");Log.expectedParseFailure=false;
-        assert !UserIdMap.isFriendListLoaded()&&UserIdMap.getMaskName("friend")==null:"failed friend parse claimed a complete list";
+        assert !UserIdMap.isFriendListLoaded()&&UserIdMap.get("friend")==null:"failed friend parse claimed a complete list";
         FriendWatch.friendWatch("friend",3);FriendWatch.save();assert FriendWatch.getList("A").get(0).getAllGet()==10:"failed friend map suppressed real friend statistics";
         assert Files.readString(friendFile).equals("truncated JSON");
         Files.writeString(friendFile,friendJson);UserIdMap.load("A");assert UserIdMap.isFriendListLoaded();
@@ -211,7 +211,7 @@ public class StatisticsAccountCheck {
         UserIdMap.load("A");assert UserIdMap.isFriendListLoaded();
         Files.writeString(friendFile,"");Log.expectedParseFailure=true;UserIdMap.load("A");Log.expectedParseFailure=false;assert !UserIdMap.isFriendListLoaded();
         Files.delete(friendFile);UserIdMap.load("A");assert !UserIdMap.isFriendListLoaded():"missing friend file is not an authoritative empty list";
-        Files.writeString(friendFile,"{}");UserIdMap.load("A");assert UserIdMap.isFriendListLoaded()&&UserIdMap.getMaskName("friend")==null;
+        Files.writeString(friendFile,"{}");UserIdMap.load("A");assert UserIdMap.isFriendListLoaded()&&UserIdMap.get("friend")==null;
         FriendWatch.friendWatch("friend",99);FriendWatch.save();assert FriendWatch.getList("A").get(0).getAllGet()==10:"valid complete list stopped filtering strangers";
         UserIdMap.unload();assert !UserIdMap.isFriendListLoaded();
         for(int scenario=0;scenario<4;scenario++){
@@ -221,7 +221,7 @@ public class StatisticsAccountCheck {
             Log.expectedParseFailure=true;initBackground("A");Log.expectedParseFailure=false;
             assert UserIdMap.isFriendListLoaded()==(scenario>=2):"callback claimed incomplete friend enumeration: "+scenario;
             if(scenario<2)assert Files.readString(friendFile).equals(friendJson):"failed callback overwrote good friend cache";
-            else assert (UserIdMap.getMaskName("friend")!=null)==(scenario==3):"complete enumeration did not replace friend cache";
+            else assert (UserIdMap.get("friend")!=null)==(scenario==3):"complete enumeration did not replace friend cache";
             assert Files.isRegularFile(FileUtil.getSelfIdFile("A").toPath()):"friend failure discarded valid self info";
         }
         XHelpers.fail=false;
