@@ -121,6 +121,11 @@ final class AntForestPvp {
 
     }
 
+    /** Android 的 optString 遇到 JSON null 会返回字符串 "null"，标识类字段按缺失处理。 */
+    private static String text(JSONObject object, String key) {
+        return object.isNull(key) ? "" : object.optString(key);
+    }
+
     /** 回收竞猜：没有 AI 或 AI 没给出有效答案就不提交，不猜。 */
     private static void answerRecycleQuiz(JSONObject slot) {
         if (slot == null) {
@@ -131,14 +136,15 @@ final class AntForestPvp {
             return;
         }
         try {
-            String slotId = slot.optString("adSlotId");
-            String adId = slot.optString("defaultAdId");
+            String slotId = text(slot, "adSlotId");
+            String adId = text(slot, "defaultAdId");
             JSONArray adIds = slot.optJSONArray("adIdList");
-            if (adId.isEmpty() && adIds != null) {
+            if (adId.isEmpty() && adIds != null && !adIds.isNull(0)) {
                 adId = adIds.optString(0);
             }
             String flag = "Forest::pvpRecycleQuiz::" + adId;
-            if (slotId.isEmpty() || adId.isEmpty() || Status.hasFlagToday(flag)) {
+            int attempts = Status.getIntFlagToday(flag);
+            if (slotId.isEmpty() || adId.isEmpty() || Status.hasFlagToday(flag) || attempts >= 3) {
                 return;
             }
             JSONObject jo = MyUtils.newJSONObject(AntForestRpcCall.queryPvpQuizContent(adId, slotId));
@@ -153,13 +159,13 @@ final class AntForestPvp {
                 Status.flagToday(flag);
                 return;
             }
-            String questionId = content.optString("questionId");
+            String questionId = text(content, "questionId");
             JSONArray answers = content.optJSONArray("answers");
             List<String> ids = new ArrayList<>();
             List<String> texts = new ArrayList<>();
             for (int i = 0; answers != null && i < answers.length(); i++) {
                 JSONObject answer = answers.optJSONObject(i);
-                if (answer == null || answer.optString("answerId").isEmpty() || answer.optString("text").isEmpty()) {
+                if (answer == null || text(answer, "answerId").isEmpty() || text(answer, "text").isEmpty()) {
                     continue;
                 }
                 ids.add(answer.optString("answerId"));
@@ -169,13 +175,15 @@ final class AntForestPvp {
                 Log.record("1V1竞猜：缺少题目或选项，跳过");
                 return;
             }
+            Status.setIntFlagToday(flag, attempts + 1); // 每题每天最多问 3 次 AI，没答案或提交失败都算
             int index = AnswerAI.getAiAnswerIndex(content.optString("questionText"), texts);
             if (index < 0) {
-                Log.record("1V1竞猜：AI未返回有效答案，未提交");
+                Log.record("1V1竞猜：AI未返回有效答案，未提交（今日第" + (attempts + 1) + "/3次）");
                 return;
             }
             TimeUtil.sleep(500);
-            JSONObject result = MyUtils.newJSONObject(AntForestRpcCall.submitPvpQuizAnswer(content.optString("adId", adId), questionId, ids.get(index)));
+            String submitAdId = text(content, "adId");
+            JSONObject result = MyUtils.newJSONObject(AntForestRpcCall.submitPvpQuizAnswer(submitAdId.isEmpty() ? adId : submitAdId, questionId, ids.get(index)));
             if (!MessageUtil.checkSuccess(TAG, result)) {
                 return;
             }
@@ -183,7 +191,7 @@ final class AntForestPvp {
             JSONObject correct = result.optJSONObject("correctAnswer");
             Log.forest("1V1竞猜📝回答" + (result.optBoolean("correct") ? "正确[" : "错误[") + texts.get(index) + "]"
                     + (result.optBoolean("correct") || correct == null ? "" : "，正确答案[" + correct.optString("text") + "]"));
-            String bizNo = result.optString("outBizNo");
+            String bizNo = text(result, "outBizNo");
             if (!bizNo.isEmpty()) {
                 TimeUtil.sleep(500);
                 recordQuizReward(bizNo);
@@ -230,10 +238,10 @@ final class AntForestPvp {
                 return;
             }
             JSONObject battle = home.optJSONObject("currentEnergyPvpBattleRecord");
-            // 卡用掉就没了：能量字段缺失、自己不是 attacker 时都不动
-            if (battle == null || !"PROGRESSING".equals(battle.optString("battleStatus")) || battle.optString("defenderId").isEmpty()
+            // 卡用掉就没了：能量字段缺失、不能确认自己是 attacker 时都不动
+            if (battle == null || !"PROGRESSING".equals(battle.optString("battleStatus")) || text(battle, "defenderId").isEmpty()
                     || !(battle.opt("attackerEnergy") instanceof Number) || !(battle.opt("defenderEnergy") instanceof Number)
-                    || battle.has("attackerId") && !battle.optString("attackerId").equals(UserIdMap.getCurrentUid())
+                    || text(battle, "attackerId").isEmpty() || !text(battle, "attackerId").equals(UserIdMap.getCurrentUid())
                     || battle.optInt("attackerEnergy") >= battle.optInt("defenderEnergy")) {
                 return;
             }
@@ -257,7 +265,7 @@ final class AntForestPvp {
             TimeUtil.sleep(3000);
             JSONObject after = MyUtils.newJSONObject(AntForestRpcCall.queryPvpHomeInfo());
             JSONObject next = MessageUtil.checkResultCode(TAG, after) ? after.optJSONObject("currentEnergyPvpBattleRecord") : null;
-            if (next != null && !next.optString("defenderId").isEmpty() && !next.optString("defenderId").equals(battle.optString("defenderId"))) {
+            if (next != null && !text(next, "defenderId").isEmpty() && !next.optString("defenderId").equals(battle.optString("defenderId"))) {
                 Log.forest("1V1换对手🔄新对手[" + next.optString("defenderDisplayName") + "]" + next.optInt("defenderEnergy") + "g");
             } else {
                 Log.record("1V1换对手：道具已受理，回查尚未看到新对手");
@@ -276,7 +284,7 @@ final class AntForestPvp {
             JSONObject prop = props.optJSONObject(i);
             JSONArray ids = prop == null ? null : prop.optJSONArray("propIdList");
             if (ids != null && "pvpChangeDefenderCard".equals(prop.optString("propGroup")) && prop.optInt("holdsNum") > 0
-                    && !ids.optString(0).isEmpty()) {
+                    && !ids.isNull(0) && !ids.optString(0).isEmpty()) {
                 return ids.optString(0);
             }
         }
