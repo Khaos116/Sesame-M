@@ -8,6 +8,7 @@
 
 ## 2026-12-31
 
+- docs：发布 1.3.12（`1.3.12 / 2413`，源码 `67990d34`，仅 arm64-v8a，SHA-256 `90e2cf4b…65a0b3`）。120 个回归脚本、Debug 编译、`lintVitalNormalRelease`、Release/R8 及包校验通过，未真机验证。R8 映射改存 `APK/mapping/release/`，不再放 `APK/Release`。
 - fix：1V1 竞猜/换对手复核：标识字段为 JSON null 或空串时按缺失处理；竞猜每题每天最多问 3 次 AI；回包没有 `attackerId` 时不用卡（真实日志都带该字段，AG 同样要求）。
 - 审查未采纳：`getAiAnswerIndex` 判空与捕获——唯一调用方传入非空列表且自带捕获。
 - merge：合并 `origin/MIUIX-api102`（至 `68e0ed7a`，27 个提交）。14 个文件冲突，用 `-s ours` 记录祖先后手工移植以下 4 处，新开关全部默认关。
