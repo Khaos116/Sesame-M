@@ -64,6 +64,7 @@ public class AntDodo extends ModelTask {
     private ChoiceModelField useUniversalCardMedalGenerationStatusType;
     private ChoiceModelField useUniversalCardFantasticLevelType;
     private BooleanModelField scratchCard;
+    private BooleanModelField comboRevealEnergy;
     private BooleanModelField bookMedal;
     private SelectModelField bookMedalOptions;
     private ChoiceModelField collectToFriendType;
@@ -90,6 +91,7 @@ public class AntDodo extends ModelTask {
         modelFields.addField(useUniversalCardMedalGenerationStatusType = new ChoiceModelField("useUniversalCardMedalGenerationStatusType", "万能卡片 | 勋章合成状态", MedalGenerationStatusType.ALL, MedalGenerationStatusType.nickNames).setDependsOn("useProp"));
         modelFields.addField(useUniversalCardFantasticLevelType = new ChoiceModelField("useUniversalCardFantasticLevelType", "万能卡片 | 最低等级", FantasticLevelType.MAGIC, FantasticLevelType.nickNames).setDependsOn("useProp"));
         modelFields.addField(scratchCard = new BooleanModelField("scratchCard", "自动刮卡 | 开启", false));
+        modelFields.addField(comboRevealEnergy = new BooleanModelField("comboRevealEnergy", "开奖能量 | 自动领取", false));
         modelFields.addField(bookMedal = new BooleanModelField("bookMedal", "图鉴勋章 | 开启", false));
         modelFields.addField(bookMedalOptions = new SelectModelField("bookMedalOptions", "图鉴勋章 | 选项", new LinkedHashSet<>(), CustomOption::getAntDodoBookMedalOptions).setDependsOn("bookMedal"));
         modelFields.addField(collectToFriendType = new ChoiceModelField("collectToFriendType", "帮抽卡片 | 动作", CollectToFriendType.NONE, CollectToFriendType.nickNames));
@@ -139,6 +141,9 @@ public class AntDodo extends ModelTask {
             }
             if (scratchCard.getValue()) {
                 scratchAnimalCard();
+            }
+            if (comboRevealEnergy.getValue()) {
+                claimComboRevealEnergy();
             }
         } catch (Throwable t) {
             if (t instanceof TaskCancelledException) throw (TaskCancelledException) t;
@@ -795,6 +800,41 @@ public class AntDodo extends ModelTask {
     /**
      * 刮开待刮卡：先取首页确认 showSpeciesV2（未推送该功能的账号直接跳过），再遍历 curCollection 逐个处理。
      */
+    /** 物种开奖后首页 combination.revealStatus 为 CLAIMABLE 时可领能量，到账记录在森林里。 */
+    private void claimComboRevealEnergy() {
+        String flag = "dodo::comboRevealEnergy";
+        if (Status.hasFlagToday(flag)) {
+            return;
+        }
+        try {
+            JSONObject jo = MyUtils.newJSONObject(AntDodoRpcCall.homePage());
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return;
+            }
+            JSONObject data = jo.optJSONObject("data");
+            JSONObject combination = data == null ? null : data.optJSONObject("combination");
+            String userId = UserIdMap.getCurrentUid();
+            if (combination == null || !"CLAIMABLE".equals(combination.optString("revealStatus")) || userId == null || userId.isEmpty()) {
+                return;
+            }
+            TimeUtil.sleep(0);
+            jo = MyUtils.newJSONObject(AntDodoRpcCall.provideEnergy(userId));
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                if (MessageUtil.isAlreadyDone(jo)) {
+                    Status.flagToday(flag);
+                }
+                return;
+            }
+            Status.flagToday(flag);
+            data = jo.optJSONObject("data");
+            int energy = data == null ? 0 : data.optInt("energyValue");
+            Log.forest("神奇物种🦕开奖能量" + (energy > 0 ? "获得" + energy + "g" : "已受理，奖励数量未返回"));
+        } catch (Throwable t) {
+            if (t instanceof TaskCancelledException) throw (TaskCancelledException) t;
+            Log.err(TAG, "claimComboRevealEnergy err:", t);
+        }
+    }
+
     private void scratchAnimalCard() {
         try {
             JSONObject jo = MyUtils.newJSONObject(AntDodoRpcCall.homePage());

@@ -731,6 +731,8 @@ public class AntFarm extends ModelTask {
                     family();
                 }
             });
+            // 家庭请客也要用美食：先请客，剩下的再当特殊食品喂
+            step("特殊食品", () -> { if (useSpecialFood.getValue()) useSpecialFood(); });
 
             // 开宝箱
             step("开宝箱", () -> {
@@ -970,13 +972,6 @@ public class AntFarm extends ModelTask {
                             Log.farm("惊喜礼包🎁[" + foodSubType + "*" + foodCount + "]");
                         }
                     }
-                }
-            }
-
-            if (useSpecialFood.getValue()) {
-                JSONArray cuisineList = jo.optJSONArray("cuisineList");
-                if (cuisineList != null && AnimalInteractStatus.HOME.name().equals(ownerAnimal.animalInteractStatus) && !AnimalFeedStatus.SLEEPY.name().equals(ownerAnimal.animalFeedStatus) && Status.canUseSpecialFoodToday()) {
-                    useFarmFood(cuisineList);
                 }
             }
 
@@ -4418,6 +4413,25 @@ public class AntFarm extends ModelTask {
             }
         });
         return list;
+    }
+
+    private void useSpecialFood() {
+        try {
+            if (!Status.canUseSpecialFoodToday()) return;
+            String response = AntFarmRpcCall.syncAnimalStatus(ownerFarmId);
+            JSONObject jo = MyUtils.newJSONObject(response);
+            if (!MessageUtil.checkMemo(TAG, jo)) return;
+            parseSyncAnimalStatusResponse(response);
+            JSONArray cuisineList = jo.optJSONArray("cuisineList");
+            if (cuisineList != null && AnimalInteractStatus.HOME.name().equals(ownerAnimal.animalInteractStatus)
+                    && !AnimalFeedStatus.SLEEPY.name().equals(ownerAnimal.animalFeedStatus)) {
+                useFarmFood(cuisineList);
+            }
+        } catch (TaskCancelledException e) {
+            throw e;
+        } catch (Throwable t) {
+            Log.err(TAG, "useSpecialFood err:", t);
+        }
     }
 
     private void useFarmFood(JSONArray cuisineList) {

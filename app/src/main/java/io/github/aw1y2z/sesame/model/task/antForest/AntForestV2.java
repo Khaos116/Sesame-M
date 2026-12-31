@@ -361,6 +361,9 @@ public class AntForestV2 extends ModelTask {
     BooleanModelField ACTIVITYForestHuntHelp;
 
     BooleanModelField energyPvp;
+    BooleanModelField pvpRecycleQuiz;
+    BooleanModelField pvpChangeDefender;
+    IntegerModelField pvpChangeDefenderTime;
 
     @Override
     public ModelFields getFields() {
@@ -388,6 +391,9 @@ public class AntForestV2 extends ModelTask {
         modelFields.addField(CollectSelfEnergyThreshold = new IntegerModelField("CollectSelfEnergyThreshold", "收单个能量球阈值(0不限制)", 0, 0, 10000));
         modelFields.addField(pkEnergy = new BooleanModelField("pkEnergy", "Pk榜收取 | 开关", false));
         modelFields.addField(energyPvp = new BooleanModelField("energyPvp", "1V1能量挑战 | 开关", false));
+        modelFields.addField(pvpRecycleQuiz = new BooleanModelField("pvpRecycleQuiz", "1V1能量挑战 | 回收竞猜(需配置AI答题)", false).setDependsOn("energyPvp"));
+        modelFields.addField(pvpChangeDefender = new BooleanModelField("pvpChangeDefender", "1V1能量挑战 | 落后时用换对手卡", false).setDependsOn("energyPvp"));
+        modelFields.addField(pvpChangeDefenderTime = new IntegerModelField("pvpChangeDefenderTime", "1V1能量挑战 | 几点后仍落后才换(24H制)", 20, 10, 23).setDependsOn("pvpChangeDefender"));
         modelFields.addField(collectWateringBubble = new BooleanModelField("collectWateringBubble", "收取金球", false));
         modelFields.addField(wateredFriendList = new SelectAndCountModelField("wateredFriendList", "统计 | 应被好友浇水", new LinkedHashMap<>(), AlipayUser::getList, "请填写被浇水次数(用于核对金球)", 1, 3));
         modelFields.addField(collectRobExpandEnergyEnable = new BooleanModelField("collectRobExpandEnergyEnable", "倍卡额外能量", true));
@@ -935,7 +941,10 @@ public class AntForestV2 extends ModelTask {
                 //1V1能量挑战
                 if (energyPvp.getValue()) {
                     if (AntForestPvp.updateUserConfigEnergyPvp()) {
-                        AntForestPvp.queryPvpHomeInfo();
+                        AntForestPvp.queryPvpHomeInfo(pvpRecycleQuiz.getValue());
+                        if (pvpChangeDefender.getValue()) {
+                            AntForestPvp.changeDefenderIfNeeded(pvpChangeDefenderTime.getValue());
+                        }
                         AntForestPvp.receivePvpRewards();
                     }
 

@@ -95,6 +95,19 @@ public class AnswerAI extends Model {
         return StringUtil.truncate(text.replaceAll("\\s+", " ").trim(), maxLength);
     }
 
+    /** AI 答题已启用且配置完整。 */
+    public static boolean isAvailable() {
+        return Boolean.TRUE.equals(enable) && answerAI != null;
+    }
+
+    /** 只用 AI 选答案，返回选项下标；AI 不可用或没给出有效答案返回 -1，不兜底。 */
+    public static int getAiAnswerIndex(String text, List<String> answerList) {
+        AnswerAIInterface ai = answerAI;
+        if (!Boolean.TRUE.equals(enable) || ai == null) return -1;
+        Integer answer = ai.getAnswer(text, answerList);
+        return answer != null && answer >= 0 && answer < answerList.size() ? answer : -1;
+    }
+
     /**
      * 获取答案
      *

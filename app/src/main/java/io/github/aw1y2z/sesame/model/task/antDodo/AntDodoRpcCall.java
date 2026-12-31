@@ -71,6 +71,12 @@ public class AntDodoRpcCall {
         return ApplicationHook.requestString("alipay.antdodo.rpc.h5.consumeProp", args);
     }
 
+    /** 领取物种开奖能量 */
+    public static String provideEnergy(String userId) {
+        return ApplicationHook.requestString("alipay.antdodo.rpc.provideEnergy",
+                "[{\"source\":\"ANTDODO_COMBO_REVEAL_ENERGY\",\"userId\":\"" + userId + "\"}]");
+    }
+
     public static String queryBookList() {
         String args = "[{\"pageSize\":18,\"v2\":\"true\"}]";
         return ApplicationHook.requestString("alipay.antdodo.rpc.h5.queryBookList", args);
